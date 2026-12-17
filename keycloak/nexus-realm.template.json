@@ -1,6 +1,8 @@
 {
   "realm": "westyx-nexus",
   "displayName": "Westyx Nexus",
+  "loginTheme": "${NEXUS_KC_LOGIN_THEME}",
+  "emailTheme": "${NEXUS_KC_EMAIL_THEME}",
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,

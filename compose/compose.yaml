@@ -107,6 +107,8 @@ services:
       NEXUS_KC_REALM: ${NEXUS_KC_REALM:-westyx-nexus}
       NEXUS_KC_CLIENT_ID: ${NEXUS_KC_CLIENT_ID:-nexus-api}
       NEXUS_KC_ADMIN_CLIENT_ID: ${NEXUS_KC_ADMIN_CLIENT_ID:-nexus-backend-admin}
+      NEXUS_KC_LOGIN_THEME: ${NEXUS_KC_LOGIN_THEME-westyx}
+      NEXUS_KC_EMAIL_THEME: ${NEXUS_KC_EMAIL_THEME-westyx}
     command:
       - /bin/sh
       - -ec
@@ -122,11 +124,15 @@ services:
         }
         {
           line = $$0
+          if (index(line, "$${NEXUS_KC_LOGIN_THEME}") > 0 && ENVIRON["NEXUS_KC_LOGIN_THEME"] == "") next
+          if (index(line, "$${NEXUS_KC_EMAIL_THEME}") > 0 && ENVIRON["NEXUS_KC_EMAIL_THEME"] == "") next
           line = replace_lit(line, "westyx-nexus", ENVIRON["NEXUS_KC_REALM"])
           line = replace_lit(line, "nexus-api", ENVIRON["NEXUS_KC_CLIENT_ID"])
           line = replace_lit(line, "nexus-backend-admin", ENVIRON["NEXUS_KC_ADMIN_CLIENT_ID"])
           line = replace_lit(line, "$${NEXUS_KC_ADMIN_CLIENT_SECRET}", ENVIRON["NEXUS_KC_ADMIN_CLIENT_SECRET"])
           line = replace_lit(line, "$${NEXUS_PUBLIC_URL}", ENVIRON["NEXUS_PUBLIC_URL"])
+          line = replace_lit(line, "$${NEXUS_KC_LOGIN_THEME}", ENVIRON["NEXUS_KC_LOGIN_THEME"])
+          line = replace_lit(line, "$${NEXUS_KC_EMAIL_THEME}", ENVIRON["NEXUS_KC_EMAIL_THEME"])
           print line
         }' /templates/nexus-realm.template.json > /import/nexus-realm.json
         chmod 0644 /import/nexus-realm.json
@@ -167,6 +173,7 @@ services:
       - keycloak-quarkus:/opt/keycloak/lib/quarkus
       - keycloak-conf:/opt/keycloak/conf
       - keycloak-import:/opt/keycloak/data/import:ro
+      - ../keycloak/themes/westyx:/opt/keycloak/themes/westyx:ro
     healthcheck:
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
       interval: 10s

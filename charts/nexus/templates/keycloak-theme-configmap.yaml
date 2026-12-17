@@ -1,0 +1,14 @@
+{{- if and .Values.keycloak.enabled .Values.keycloak.theme.enabled }}
+{{- $fullName := include "nexus.fullname" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullName }}-keycloak-theme
+  labels:
+    {{- include "nexus.componentLabels" (dict "context" . "component" "keycloak") | nindent 4 }}
+binaryData:
+{{- range $path, $_ := .Files.Glob "files/themes/westyx/**" }}
+  {{- $relPath := trimPrefix "files/themes/westyx/" $path }}
+  {{ replace "/" "__" $relPath }}: {{ $.Files.Get $path | b64enc }}
+{{- end }}
+{{- end }}
