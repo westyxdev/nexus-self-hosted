@@ -28,12 +28,12 @@ nexus:
 server:
   image:
     repository: registry.corp.local/westyx/nexus-server
-    tag: "v0.21.1"
+    tag: "v0.21.2"
 
 console:
   image:
     repository: registry.corp.local/westyx/nexus-console
-    tag: "v0.19.0"
+    tag: "v0.19.1"
   csp:
     connectSrc: "https://api.nexus.corp.local https://auth.nexus.corp.local"
     frameSrc: "https://auth.nexus.corp.local"
