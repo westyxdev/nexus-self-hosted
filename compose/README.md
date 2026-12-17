@@ -23,7 +23,7 @@ This creates `compose/.env` (`chmod 0600`) with:
 
 Back up `NEXUS_ENCRYPTION_KEY_1` securely. Losing or rotating it without re-encryption renders stored secrets undecryptable.
 
-The server and console images are versioned independently in `compose/.env` via `NEXUS_SERVER_VERSION` (default `0.21.2`) and `NEXUS_CONSOLE_VERSION` (default `0.19.1`).
+The server and console images are versioned independently in `compose/.env` via `NEXUS_SERVER_VERSION` (default `0.21.2`) and `NEXUS_CONSOLE_VERSION` (default `0.19.2`).
 
 ## 2. Start the Stack
 

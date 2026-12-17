@@ -254,7 +254,7 @@ services:
       retries: 6
 
   nexus-console:
-    image: ghcr.io/westyxdev/nexus-console:v${NEXUS_CONSOLE_VERSION:-0.19.1}
+    image: ghcr.io/westyxdev/nexus-console:v${NEXUS_CONSOLE_VERSION:-0.19.2}
     restart: unless-stopped
     read_only: true
     security_opt:
