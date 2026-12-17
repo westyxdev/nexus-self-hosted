@@ -1,1 +1,4 @@
-# Placeholder: replace with the official Westyx Cosign public key before cutting the first vX.Y.Z release.
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEH1TgwQYU74oT4u+7pmXNKvnTHyT6
+fsMZ1Kvq/8pTAmhN3YCRg8JzAN0Thv5GWYF0VfMS1ZSAdGm1BzXGgD8jyQ==
+-----END PUBLIC KEY-----
