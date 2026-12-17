@@ -39,6 +39,7 @@ cat > "$TARGET" <<EOF
 # Core domain and URLs (adjust to match your DNS or reverse proxy)
 NEXUS_SERVER_VERSION=0.21.0
 NEXUS_CONSOLE_VERSION=0.19.0
+NEXUS_BIND_ADDR=127.0.0.1
 NEXUS_DOMAIN=nexus.localhost
 NEXUS_PUBLIC_URL=http://localhost:8080
 NEXUS_API_BASE_URL=http://localhost:8081

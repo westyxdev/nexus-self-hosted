@@ -113,6 +113,7 @@ services:
       - /bin/sh
       - -ec
       - |
+        rm -f /import/*-realm.json
         awk '
         function replace_lit(str, pat, rep,    idx, out) {
           out = ""
@@ -134,8 +135,8 @@ services:
           line = replace_lit(line, "$${NEXUS_KC_LOGIN_THEME}", ENVIRON["NEXUS_KC_LOGIN_THEME"])
           line = replace_lit(line, "$${NEXUS_KC_EMAIL_THEME}", ENVIRON["NEXUS_KC_EMAIL_THEME"])
           print line
-        }' /templates/nexus-realm.template.json > /import/nexus-realm.json
-        chmod 0644 /import/nexus-realm.json
+        }' /templates/nexus-realm.template.json > "/import/$${NEXUS_KC_REALM}-realm.json"
+        chmod 0644 "/import/$${NEXUS_KC_REALM}-realm.json"
     volumes:
       - ../keycloak/nexus-realm.template.json:/templates/nexus-realm.template.json:ro
       - keycloak-import:/import
