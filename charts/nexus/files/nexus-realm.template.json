@@ -114,6 +114,20 @@
       "fullScopeAllowed": false
     }
   ],
+  "clientScopeMappings": {
+    "realm-management": [
+      {
+        "client": "nexus-backend-admin",
+        "roles": [
+          "manage-users",
+          "view-users",
+          "query-users",
+          "manage-realm",
+          "view-realm"
+        ]
+      }
+    ]
+  },
   "users": [
     {
       "username": "service-account-nexus-backend-admin",
