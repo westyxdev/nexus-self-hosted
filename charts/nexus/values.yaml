@@ -69,7 +69,7 @@ server:
   replicaCount: 2
   image:
     repository: ghcr.io/westyxdev/nexus-server
-    tag: "v0.21.0"
+    tag: "v0.21.1"
     pullPolicy: IfNotPresent
   service:
     type: ClusterIP

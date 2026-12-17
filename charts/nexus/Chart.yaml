@@ -3,7 +3,7 @@ name: nexus
 description: Modular Self-Hosted and BYOC Helm chart for Westyx Nexus
 type: application
 version: 0.1.0
-appVersion: "0.21.0"
+appVersion: "0.21.1"
 kubeVersion: ">=1.29.0-0"
 home: https://westyx.dev
 sources:

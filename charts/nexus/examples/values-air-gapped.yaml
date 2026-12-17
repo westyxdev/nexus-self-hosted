@@ -28,7 +28,7 @@ nexus:
 server:
   image:
     repository: registry.corp.local/westyx/nexus-server
-    tag: "v0.21.0"
+    tag: "v0.21.1"
 
 console:
   image:
