@@ -1,0 +1,79 @@
+# Preset: AWS EKS + Amazon RDS for PostgreSQL + Amazon ElastiCache for Valkey/Redis + AWS ALB Ingress
+# Prerequisites:
+#   1. Run scripts/init-managed-postgres-rls.sql on your RDS instance connected as the owner role.
+#   2. Connect directly to the RDS primary endpoint (and optional read replica).
+#      Do NOT use AWS RDS Proxy (transaction-mode pooling is unsupported and rejected at boot).
+#   3. Create Kubernetes Secrets 'nexus-secrets' and 'nexus-aws-ca' (AWS RDS global-bundle.pem).
+
+nexus:
+  domain: nexus.internal.example.com
+  publicUrl: https://app.nexus.internal.example.com
+  apiBaseUrl: https://api.nexus.internal.example.com
+  allowedOrigins:
+    - https://app.nexus.internal.example.com
+  trustedProxies:
+    - 10.0.0.0/8
+  secrets:
+    existingSecret: nexus-secrets
+  customCA:
+    enabled: true
+    existingConfigMap: nexus-aws-ca
+    key: ca-bundle.crt
+
+postgresql:
+  enabled: false
+
+externalDatabase:
+  host: nexus-db.xxxxxxxxxxxx.eu-central-1.rds.amazonaws.com
+  port: 5432
+  existingSecret: nexus-secrets
+  secretKeys:
+    databaseUrl: database-url
+    migrateDatabaseUrl: migrate-database-url
+  readReplica:
+    enabled: true
+    secretKey: database-read-url
+
+valkey:
+  enabled: false
+
+externalRedis:
+  existingSecret: nexus-secrets
+  secretKeys:
+    redisUrl: redis-url
+
+keycloak:
+  enabled: false
+
+externalKeycloak:
+  issuer: https://auth.nexus.internal.example.com/realms/westyx-nexus
+  jwksUrl: https://auth.nexus.internal.example.com/realms/westyx-nexus/protocol/openid-connect/certs
+  adminBaseUrl: https://auth.nexus.internal.example.com
+  publicUrl: https://auth.nexus.internal.example.com
+  realm: westyx-nexus
+  clientId: nexus-api
+  allowedClientIds: nexus-api
+  adminClientId: nexus-backend-admin
+  existingSecret: nexus-secrets
+  secretKey: kc-admin-client-secret
+
+console:
+  csp:
+    connectSrc: "https://api.nexus.internal.example.com https://auth.nexus.internal.example.com"
+    frameSrc: "https://auth.nexus.internal.example.com"
+    formAction: "https://auth.nexus.internal.example.com"
+    scriptSrcExtra: ""
+    styleSrcExtra: ""
+    imgSrcExtra: ""
+    permissionsPolicyPayment: "payment=()"
+
+ingress:
+  enabled: true
+  className: alb
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+  apiHost: api.nexus.internal.example.com
+  consoleHost: app.nexus.internal.example.com
+  keycloakHost: auth.nexus.internal.example.com

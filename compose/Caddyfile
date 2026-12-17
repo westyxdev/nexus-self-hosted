@@ -1,0 +1,15 @@
+{$NEXUS_CONSOLE_HOST:app.nexus.localhost} {
+	reverse_proxy nexus-console:8080
+}
+
+{$NEXUS_API_HOST:api.nexus.localhost} {
+	reverse_proxy nexus-server:8080
+}
+
+{$NEXUS_AUTH_HOST:auth.nexus.localhost} {
+	# Block public access to Keycloak Admin Console and master realm; use SSH port-forwarding to 127.0.0.1:8180 instead.
+	@blocked_admin path /admin* /realms/master*
+	respond @blocked_admin 403
+
+	reverse_proxy keycloak:8080
+}

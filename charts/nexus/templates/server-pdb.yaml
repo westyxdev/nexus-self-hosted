@@ -1,0 +1,13 @@
+{{- if .Values.server.pdb.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "nexus.fullname" . }}-server
+  labels:
+    {{- include "nexus.componentLabels" (dict "context" . "component" "server") | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.server.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "nexus.componentSelectorLabels" (dict "context" . "component" "server") | nindent 6 }}
+{{- end }}

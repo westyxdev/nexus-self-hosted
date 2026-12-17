@@ -1,0 +1,31 @@
+Westyx Nexus has been deployed.
+
+Endpoints:
+  - Console: {{ .Values.nexus.publicUrl }}
+  - API:     {{ .Values.nexus.apiBaseUrl }}
+{{- if .Values.keycloak.enabled }}
+  - Keycloak: {{ .Values.keycloak.publicUrl }} (realm: {{ .Values.keycloak.realm }})
+{{- end }}
+
+Critical Reminders:
+1. Secret Stability & Pod Restarts:
+   NEXUS_ENCRYPTION_KEY_1 MUST be exactly 32 raw bytes paired with NEXUS_ENCRYPTION_KEY_ACTIVE=1.
+   Never rotate NEXUS_ENCRYPTION_KEY_1 accidentally on helm upgrade; keep nexus.secrets.existingSecret pinned.
+   Note: Updating an external Secret does not automatically restart pods; run
+     kubectl rollout restart -n {{ .Release.Namespace }} deployment/{{ include "nexus.fullname" . }}-server
+2. PostgreSQL Session Pooling:
+   External managed PostgreSQL must use direct connections or session-mode pooling only.
+   Transaction-mode pooling (PgBouncer transaction mode / AWS RDS Proxy) is rejected at boot.
+{{- if .Values.keycloak.enabled }}
+3. Keycloak Realm Import, Admin Exposure & Secret Rotation:
+   Restrict /admin and /realms/master on public Keycloak Ingress rules to trusted admin CIDRs or port-forwarding.
+   Keycloak's --import-realm skips realms that already exist in storage on subsequent restarts.
+   To rotate the {{ .Values.keycloak.adminClientId }} client secret in an already-initialized realm:
+     kubectl exec -n {{ .Release.Namespace }} sts/{{ include "nexus.fullname" . }}-keycloak -- \
+       /opt/keycloak/bin/kcadm.sh config credentials --server http://127.0.0.1:8080 --realm master --user {{ .Values.keycloak.adminUsername }} --password <ADMIN_PASSWORD>
+     kubectl exec -n {{ .Release.Namespace }} sts/{{ include "nexus.fullname" . }}-keycloak -- \
+       /opt/keycloak/bin/kcadm.sh update clients/<CLIENT_UUID> -r {{ .Values.keycloak.realm }} -s secret=<NEW_SECRET>
+{{- end }}
+4. License Status:
+   Without a license key, the instance starts in a 7-day evaluation mode (1 tenant, 2 projects, 3 users).
+   Apply an Ed25519 license via the Platform Admin UI or nexus.license.existingSecret.

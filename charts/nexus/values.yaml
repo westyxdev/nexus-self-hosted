@@ -1,0 +1,306 @@
+nameOverride: ""
+fullnameOverride: ""
+
+# Global image pull secrets (e.g., for private air-gapped registries)
+imagePullSecrets: []
+
+# Core Westyx Nexus application settings
+nexus:
+  environment: production
+  domain: nexus.example.com
+  publicUrl: https://app.nexus.example.com
+  apiBaseUrl: https://api.nexus.example.com
+  allowedOrigins:
+    - https://app.nexus.example.com
+  trustedProxies:
+    - 127.0.0.0/8
+    - ::1/128
+  inviteOnly: true
+  selfServeBootstrap: true
+  maxTenants: 1
+  noUpdateCheck: false
+  licenseCenterUrl: https://api.westyx.dev
+  extraEnv: []
+
+  # Secrets configuration.
+  # CRITICAL: Leave existingSecret set in production so helm upgrade NEVER rotates
+  # NEXUS_ENCRYPTION_KEY_1. Only clear existingSecret to "" when supplying explicit
+  # static keys below (never randomly generated).
+  # Note: When supplying postgres-password, app-db-password, or valkey-password in
+  # an existingSecret for bundled Postgres/Valkey, use URL-safe characters (e.g. hex).
+  # Updating an existingSecret does not auto-roll pods; run `kubectl rollout restart`.
+  secrets:
+    existingSecret: "nexus-secrets"
+    encryptionKey1: ""
+    encryptionKey2: ""
+    wifSessionSigningKey: ""
+    wifSessionSigningKeyPrevious: ""
+    postgresPassword: ""
+    appDbPassword: ""
+    valkeyPassword: ""
+    kcBootstrapAdminPassword: ""
+    kcAdminClientSecret: ""
+    keys:
+      encryptionKey1: encryption-key-1
+      encryptionKey2: encryption-key-2
+      wifSessionSigningKey: wif-session-signing-key
+      wifSessionSigningKeyPrevious: wif-session-signing-key-previous
+      postgresPassword: postgres-password
+      appDbPassword: app-db-password
+      valkeyPassword: valkey-password
+      kcBootstrapAdminPassword: kc-bootstrap-admin-password
+      kcAdminClientSecret: kc-admin-client-secret
+
+  # Optional Ed25519 license seed (first boot without a license starts a 7-day evaluation).
+  license:
+    existingSecret: ""
+    secretKey: license.lic
+    key: ""
+
+  # Optional custom Root CA bundle for outbound TLS (internal IdP, private cloud endpoints).
+  customCA:
+    enabled: false
+    existingConfigMap: ""
+    existingSecret: ""
+    key: ca-bundle.crt
+
+# Nexus API Server (Go backend, USER 65534)
+server:
+  replicaCount: 2
+  image:
+    repository: ghcr.io/westyxdev/nexus-server
+    tag: "v1.0.0"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8080
+    annotations: {}
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+  migrateResources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 75
+  pdb:
+    enabled: true
+    minAvailable: 1
+  livenessProbe:
+    initialDelaySeconds: 10
+    periodSeconds: 15
+    timeoutSeconds: 3
+    failureThreshold: 3
+  readinessProbe:
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Nexus Admin Console (Angular + Nginx unprivileged, USER 101)
+console:
+  replicaCount: 2
+  image:
+    repository: ghcr.io/westyxdev/nexus-console
+    tag: "v1.0.0"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8080
+    annotations: {}
+  apiBaseUrl: ""
+  keycloakUrl: ""
+  logoutRedirectUrl: ""
+  csp:
+    connectSrc: "https://api.nexus.example.com https://auth.nexus.example.com"
+    frameSrc: "https://auth.nexus.example.com"
+    formAction: "https://auth.nexus.example.com"
+    scriptSrcExtra: ""
+    styleSrcExtra: ""
+    imgSrcExtra: ""
+    permissionsPolicyPayment: "payment=()"
+  extraEnv: []
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  livenessProbe:
+    initialDelaySeconds: 5
+    periodSeconds: 15
+    timeoutSeconds: 3
+    failureThreshold: 3
+  readinessProbe:
+    initialDelaySeconds: 3
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Bundled PostgreSQL 18 (set enabled: false to use externalDatabase)
+postgresql:
+  enabled: true
+  image:
+    repository: docker.io/library/postgres
+    tag: "18.1-alpine"
+    pullPolicy: IfNotPresent
+  auth:
+    database: nexus
+    ownerUsername: postgres
+    appUsername: nexus_app
+  sslMode: disable
+  persistence:
+    enabled: true
+    storageClass: ""
+    size: 20Gi
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 2Gi
+
+# External managed PostgreSQL (used when postgresql.enabled is false)
+# Direct connections or session-mode pooling ONLY (transaction pooling is rejected at startup).
+externalDatabase:
+  host: ""
+  port: 5432
+  existingSecret: ""
+  secretKeys:
+    databaseUrl: database-url
+    migrateDatabaseUrl: migrate-database-url
+  readReplica:
+    enabled: false
+    secretKey: database-read-url
+
+# Bundled Valkey 8 (set enabled: false to use externalRedis)
+valkey:
+  enabled: true
+  image:
+    repository: docker.io/valkey/valkey
+    tag: "8.1-alpine"
+    pullPolicy: IfNotPresent
+  persistence:
+    enabled: true
+    storageClass: ""
+    size: 2Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# External managed Redis / Valkey (used when valkey.enabled is false)
+externalRedis:
+  existingSecret: ""
+  secretKeys:
+    redisUrl: redis-url
+    sentinelPassword: redis-sentinel-password
+  sentinel:
+    enabled: false
+
+# Bundled Keycloak 26 (set enabled: false to use externalKeycloak)
+keycloak:
+  enabled: true
+  image:
+    repository: quay.io/keycloak/keycloak
+    tag: "26.8.0"
+    pullPolicy: IfNotPresent
+  initImage:
+    repository: docker.io/library/alpine
+    tag: "3.24.4"
+    pullPolicy: IfNotPresent
+  replicaCount: 1
+  publicUrl: https://auth.nexus.example.com
+  realm: westyx-nexus
+  clientId: nexus-api
+  allowedClientIds: nexus-api
+  adminClientId: nexus-backend-admin
+  adminUsername: admin
+  persistence:
+    enabled: true
+    storageClass: ""
+    size: 2Gi
+  db:
+    vendor: dev-file
+    url: ""
+    username: ""
+    existingSecret: ""
+    secretKey: kc-db-password
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1536Mi
+  initResources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+
+# External OIDC / Keycloak (used when keycloak.enabled is false)
+externalKeycloak:
+  issuer: ""
+  jwksUrl: ""
+  adminBaseUrl: ""
+  publicUrl: ""
+  realm: westyx-nexus
+  clientId: nexus-api
+  allowedClientIds: nexus-api
+  adminClientId: nexus-backend-admin
+  existingSecret: ""
+  secretKey: kc-admin-client-secret
+
+# Ingress (compatible with NGINX, Traefik, AWS ALB; Istio is not required)
+ingress:
+  enabled: false
+  className: nginx
+  annotations: {}
+  apiHost: api.nexus.example.com
+  consoleHost: app.nexus.example.com
+  keycloakHost: auth.nexus.example.com
+  keycloakRestrictAdmin: true
+  tls: []
+
+# Prometheus / VictoriaMetrics ServiceMonitor
+monitoring:
+  enabled: false
+  serviceMonitor:
+    interval: 30s
+    scrapeTimeout: 10s
+    path: /metrics
+    labels: {}
+
+# Kubernetes NetworkPolicies
+networkPolicy:
+  enabled: true
+  ingressNamespaceSelector: {}
+  allowExternalEgress: true
+  externalEgressCidrs: []

@@ -1,0 +1,83 @@
+# Preset: Air-Gapped / Offline Enterprise Network
+# Features:
+#   - Private mirrored container images + imagePullSecrets
+#   - Offline Ed25519 air_gapped license mounted via Secret 'nexus-license'
+#   - Custom enterprise Root CA bundle for internal IdP TLS
+#   - Zero outbound internet calls (NEXUS_NO_UPDATE_CHECK=true, networkPolicy.allowExternalEgress=false)
+
+imagePullSecrets:
+  - name: private-registry-creds
+
+nexus:
+  domain: nexus.corp.local
+  publicUrl: https://app.nexus.corp.local
+  apiBaseUrl: https://api.nexus.corp.local
+  allowedOrigins:
+    - https://app.nexus.corp.local
+  noUpdateCheck: true
+  secrets:
+    existingSecret: nexus-secrets
+  license:
+    existingSecret: nexus-license
+    secretKey: license.lic
+  customCA:
+    enabled: true
+    existingConfigMap: enterprise-root-ca
+    key: ca-bundle.crt
+
+server:
+  image:
+    repository: registry.corp.local/westyx/nexus-server
+    tag: "v1.0.0"
+
+console:
+  image:
+    repository: registry.corp.local/westyx/nexus-console
+    tag: "v1.0.0"
+  csp:
+    connectSrc: "https://api.nexus.corp.local https://auth.nexus.corp.local"
+    frameSrc: "https://auth.nexus.corp.local"
+    formAction: "https://auth.nexus.corp.local"
+    scriptSrcExtra: ""
+    styleSrcExtra: ""
+    imgSrcExtra: ""
+    permissionsPolicyPayment: "payment=()"
+
+postgresql:
+  enabled: true
+  image:
+    repository: registry.corp.local/library/postgres
+    tag: "18.1-alpine"
+
+valkey:
+  enabled: true
+  image:
+    repository: registry.corp.local/valkey/valkey
+    tag: "8.1-alpine"
+
+keycloak:
+  enabled: true
+  image:
+    repository: registry.corp.local/keycloak/keycloak
+    tag: "26.8.0"
+  initImage:
+    repository: registry.corp.local/library/alpine
+    tag: "3.24.4"
+  publicUrl: https://auth.nexus.corp.local
+
+ingress:
+  enabled: true
+  className: nginx
+  apiHost: api.nexus.corp.local
+  consoleHost: app.nexus.corp.local
+  keycloakHost: auth.nexus.corp.local
+  tls:
+    - secretName: nexus-corp-tls
+      hosts:
+        - api.nexus.corp.local
+        - app.nexus.corp.local
+        - auth.nexus.corp.local
+
+networkPolicy:
+  enabled: true
+  allowExternalEgress: false

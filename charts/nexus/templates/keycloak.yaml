@@ -1,0 +1,271 @@
+{{- if .Values.keycloak.enabled }}
+{{- if and (ne .Values.keycloak.db.vendor "postgres") (gt (int .Values.keycloak.replicaCount) 1) }}
+  {{- fail "keycloak.replicaCount > 1 requires keycloak.db.vendor=postgres (dev-file storage does not support multi-replica clustering)." -}}
+{{- end }}
+{{- if eq .Values.keycloak.db.vendor "postgres" }}
+  {{- if or (not .Values.keycloak.db.url) (not .Values.keycloak.db.username) (not .Values.keycloak.db.existingSecret) }}
+    {{- fail "keycloak.db.url, keycloak.db.username, and keycloak.db.existingSecret are required when keycloak.db.vendor=postgres." -}}
+  {{- end }}
+{{- end }}
+{{- $fullName := include "nexus.fullname" . -}}
+{{- $secretName := include "nexus.secretName" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullName }}-keycloak-realm
+  labels:
+    {{- include "nexus.componentLabels" (dict "context" . "component" "keycloak") | nindent 4 }}
+data:
+  nexus-realm.template.json: |
+{{ .Files.Get "files/nexus-realm.template.json" | indent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullName }}-keycloak
+  labels:
+    {{- include "nexus.componentLabels" (dict "context" . "component" "keycloak") | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+    - name: management
+      port: 9000
+      targetPort: management
+      protocol: TCP
+  selector:
+    {{- include "nexus.componentSelectorLabels" (dict "context" . "component" "keycloak") | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $fullName }}-keycloak
+  labels:
+    {{- include "nexus.componentLabels" (dict "context" . "component" "keycloak") | nindent 4 }}
+spec:
+  serviceName: {{ $fullName }}-keycloak
+  replicas: {{ .Values.keycloak.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "nexus.componentSelectorLabels" (dict "context" . "component" "keycloak") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "nexus.componentSelectorLabels" (dict "context" . "component" "keycloak") | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: prepare-keycloak
+          image: "{{ .Values.keycloak.image.repository }}:{{ .Values.keycloak.image.tag }}"
+          imagePullPolicy: {{ .Values.keycloak.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              cp -a /opt/keycloak/lib/quarkus/. /shared-quarkus/
+              cp -a /opt/keycloak/conf/. /shared-conf/
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            {{- toYaml .Values.keycloak.initResources | nindent 12 }}
+          volumeMounts:
+            - name: keycloak-quarkus
+              mountPath: /shared-quarkus
+            - name: keycloak-conf
+              mountPath: /shared-conf
+            - name: tmp
+              mountPath: /tmp
+        - name: render-realm
+          image: "{{ .Values.keycloak.initImage.repository }}:{{ .Values.keycloak.initImage.tag }}"
+          imagePullPolicy: {{ .Values.keycloak.initImage.pullPolicy }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              awk '
+              function replace_lit(str, pat, rep,    idx, out) {
+                out = ""
+                while ((idx = index(str, pat)) > 0) {
+                  out = out substr(str, 1, idx - 1) rep
+                  str = substr(str, idx + length(pat))
+                }
+                return out str
+              }
+              {
+                line = $0
+                line = replace_lit(line, "westyx-nexus", ENVIRON["NEXUS_KC_REALM"])
+                line = replace_lit(line, "nexus-api", ENVIRON["NEXUS_KC_CLIENT_ID"])
+                line = replace_lit(line, "nexus-backend-admin", ENVIRON["NEXUS_KC_ADMIN_CLIENT_ID"])
+                line = replace_lit(line, "${NEXUS_KC_ADMIN_CLIENT_SECRET}", ENVIRON["NEXUS_KC_ADMIN_CLIENT_SECRET"])
+                line = replace_lit(line, "${NEXUS_PUBLIC_URL}", ENVIRON["NEXUS_PUBLIC_URL"])
+                print line
+              }' /templates/nexus-realm.template.json > /import/nexus-realm.json
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            {{- toYaml .Values.keycloak.initResources | nindent 12 }}
+          env:
+            - name: NEXUS_KC_ADMIN_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: {{ .Values.nexus.secrets.keys.kcAdminClientSecret }}
+            - name: NEXUS_PUBLIC_URL
+              value: {{ trimSuffix "/" .Values.nexus.publicUrl | quote }}
+            - name: NEXUS_KC_REALM
+              value: {{ .Values.keycloak.realm | quote }}
+            - name: NEXUS_KC_CLIENT_ID
+              value: {{ .Values.keycloak.clientId | quote }}
+            - name: NEXUS_KC_ADMIN_CLIENT_ID
+              value: {{ .Values.keycloak.adminClientId | quote }}
+          volumeMounts:
+            - name: realm-template
+              mountPath: /templates
+              readOnly: true
+            - name: realm-import
+              mountPath: /import
+            - name: tmp
+              mountPath: /tmp
+      containers:
+        - name: keycloak
+          image: "{{ .Values.keycloak.image.repository }}:{{ .Values.keycloak.image.tag }}"
+          imagePullPolicy: {{ .Values.keycloak.image.pullPolicy }}
+          args:
+            - start
+            - --import-realm
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            - name: management
+              containerPort: 9000
+              protocol: TCP
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            {{- toYaml .Values.keycloak.resources | nindent 12 }}
+          env:
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              value: {{ .Values.keycloak.adminUsername | quote }}
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: {{ .Values.nexus.secrets.keys.kcBootstrapAdminPassword }}
+            {{- if eq .Values.keycloak.db.vendor "postgres" }}
+            - name: KC_DB
+              value: postgres
+            - name: KC_DB_URL
+              value: {{ .Values.keycloak.db.url | quote }}
+            - name: KC_DB_USERNAME
+              value: {{ .Values.keycloak.db.username | quote }}
+            - name: KC_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.keycloak.db.existingSecret }}
+                  key: {{ .Values.keycloak.db.secretKey }}
+            {{- end }}
+            - name: KC_HTTP_ENABLED
+              value: "true"
+            - name: KC_HEALTH_ENABLED
+              value: "true"
+            - name: KC_PROXY_HEADERS
+              value: xforwarded
+            - name: KC_HOSTNAME
+              value: {{ .Values.keycloak.publicUrl | quote }}
+            - name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC
+              value: "true"
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: management
+            initialDelaySeconds: 45
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: management
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          volumeMounts:
+            - name: data
+              mountPath: /opt/keycloak/data
+            - name: keycloak-quarkus
+              mountPath: /opt/keycloak/lib/quarkus
+            - name: keycloak-conf
+              mountPath: /opt/keycloak/conf
+            - name: realm-import
+              mountPath: /opt/keycloak/data/import
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: realm-template
+          configMap:
+            name: {{ $fullName }}-keycloak-realm
+        - name: realm-import
+          emptyDir: {}
+        - name: keycloak-quarkus
+          emptyDir: {}
+        - name: keycloak-conf
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        {{- if or (not .Values.keycloak.persistence.enabled) (eq .Values.keycloak.db.vendor "postgres") }}
+        - name: data
+          emptyDir: {}
+        {{- end }}
+  {{- if and .Values.keycloak.persistence.enabled (ne .Values.keycloak.db.vendor "postgres") }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        {{- if .Values.keycloak.persistence.storageClass }}
+        storageClassName: {{ .Values.keycloak.persistence.storageClass | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.keycloak.persistence.size }}
+  {{- end }}
+{{- end }}

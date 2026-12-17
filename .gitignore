@@ -1,0 +1,7 @@
+.env
+compose/.env
+*.tgz
+compose/certs/*.key
+compose/certs/*.pem
+compose/certs/*.crt
+.DS_Store

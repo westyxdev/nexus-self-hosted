@@ -1,0 +1,118 @@
+{{- $fullName := include "nexus.fullname" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullName }}-console
+  labels:
+    {{- include "nexus.componentLabels" (dict "context" . "component" "console") | nindent 4 }}
+spec:
+  replicas: {{ .Values.console.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "nexus.componentSelectorLabels" (dict "context" . "component" "console") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "nexus.componentSelectorLabels" (dict "context" . "component" "console") | nindent 8 }}
+      {{- with .Values.console.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: nexus-console
+          image: "{{ .Values.console.image.repository }}:{{ .Values.console.image.tag }}"
+          imagePullPolicy: {{ .Values.console.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101
+            runAsGroup: 101
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            {{- toYaml .Values.console.resources | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /assets/config.json
+              port: http
+            initialDelaySeconds: {{ .Values.console.livenessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.console.livenessProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.console.livenessProbe.timeoutSeconds }}
+            failureThreshold: {{ .Values.console.livenessProbe.failureThreshold }}
+          readinessProbe:
+            httpGet:
+              path: /assets/config.json
+              port: http
+            initialDelaySeconds: {{ .Values.console.readinessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.console.readinessProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.console.readinessProbe.timeoutSeconds }}
+            failureThreshold: {{ .Values.console.readinessProbe.failureThreshold }}
+          env:
+            - name: NEXUS_API_BASE_URL
+              value: {{ .Values.console.apiBaseUrl | default .Values.nexus.apiBaseUrl | quote }}
+            - name: NEXUS_KEYCLOAK_URL
+              value: {{ include "nexus.keycloakPublicUrl" . | quote }}
+            - name: NEXUS_KEYCLOAK_REALM
+              value: {{ include "nexus.keycloakRealm" . | quote }}
+            - name: NEXUS_KEYCLOAK_CLIENT_ID
+              value: {{ include "nexus.keycloakClientId" . | quote }}
+            - name: NEXUS_LOGOUT_REDIRECT_URL
+              value: {{ .Values.console.logoutRedirectUrl | default .Values.nexus.publicUrl | quote }}
+            - name: NEXUS_CSP_CONNECT_SRC
+              value: {{ .Values.console.csp.connectSrc | quote }}
+            - name: NEXUS_CSP_FRAME_SRC
+              value: {{ .Values.console.csp.frameSrc | quote }}
+            - name: NEXUS_CSP_FORM_ACTION
+              value: {{ .Values.console.csp.formAction | quote }}
+            - name: NEXUS_CSP_SCRIPT_SRC_EXTRA
+              value: {{ .Values.console.csp.scriptSrcExtra | quote }}
+            - name: NEXUS_CSP_STYLE_SRC_EXTRA
+              value: {{ .Values.console.csp.styleSrcExtra | quote }}
+            - name: NEXUS_CSP_IMG_SRC_EXTRA
+              value: {{ .Values.console.csp.imgSrcExtra | quote }}
+            - name: NEXUS_PERMISSIONS_POLICY_PAYMENT
+              value: {{ .Values.console.csp.permissionsPolicyPayment | quote }}
+            {{- with .Values.console.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: nginx-cache
+              mountPath: /var/cache/nginx
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: nginx-cache
+          emptyDir: {}
+      {{- with .Values.console.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.console.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.console.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

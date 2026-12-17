@@ -1,0 +1,75 @@
+# Preset: Azure AKS + Azure Database for PostgreSQL Flexible Server + Azure Cache for Redis
+# Prerequisites:
+#   1. Run scripts/init-managed-postgres-rls.sql on Azure PostgreSQL Flexible Server connected as the admin/owner role.
+#   2. Ensure PgBouncer is disabled or configured strictly in session pooling mode (never transaction mode).
+#   3. Create Kubernetes Secret 'nexus-secrets' with sslmode=verify-full and rediss:// TLS URLs.
+
+nexus:
+  domain: nexus.azure.example.com
+  publicUrl: https://app.nexus.azure.example.com
+  apiBaseUrl: https://api.nexus.azure.example.com
+  allowedOrigins:
+    - https://app.nexus.azure.example.com
+  trustedProxies:
+    - 10.0.0.0/8
+  secrets:
+    existingSecret: nexus-secrets
+  customCA:
+    enabled: false
+
+postgresql:
+  enabled: false
+
+externalDatabase:
+  host: nexus-pg.postgres.database.azure.com
+  port: 5432
+  existingSecret: nexus-secrets
+  secretKeys:
+    databaseUrl: database-url
+    migrateDatabaseUrl: migrate-database-url
+
+valkey:
+  enabled: false
+
+externalRedis:
+  existingSecret: nexus-secrets
+  secretKeys:
+    redisUrl: redis-url
+
+keycloak:
+  enabled: false
+
+externalKeycloak:
+  issuer: https://auth.nexus.azure.example.com/realms/westyx-nexus
+  jwksUrl: https://auth.nexus.azure.example.com/realms/westyx-nexus/protocol/openid-connect/certs
+  adminBaseUrl: https://auth.nexus.azure.example.com
+  publicUrl: https://auth.nexus.azure.example.com
+  realm: westyx-nexus
+  clientId: nexus-api
+  allowedClientIds: nexus-api
+  adminClientId: nexus-backend-admin
+  existingSecret: nexus-secrets
+  secretKey: kc-admin-client-secret
+
+console:
+  csp:
+    connectSrc: "https://api.nexus.azure.example.com https://auth.nexus.azure.example.com"
+    frameSrc: "https://auth.nexus.azure.example.com"
+    formAction: "https://auth.nexus.azure.example.com"
+    scriptSrcExtra: ""
+    styleSrcExtra: ""
+    imgSrcExtra: ""
+    permissionsPolicyPayment: "payment=()"
+
+ingress:
+  enabled: true
+  className: nginx
+  apiHost: api.nexus.azure.example.com
+  consoleHost: app.nexus.azure.example.com
+  keycloakHost: auth.nexus.azure.example.com
+  tls:
+    - secretName: nexus-tls
+      hosts:
+        - api.nexus.azure.example.com
+        - app.nexus.azure.example.com
+        - auth.nexus.azure.example.com

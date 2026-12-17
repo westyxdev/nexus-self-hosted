@@ -1,0 +1,131 @@
+{
+  "realm": "westyx-nexus",
+  "displayName": "Westyx Nexus",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "roles": {
+    "realm": [
+      {
+        "name": "westyx_admin",
+        "description": "Westyx Nexus platform administrator"
+      },
+      {
+        "name": "westyx_user",
+        "description": "Standard Westyx Nexus user"
+      }
+    ]
+  },
+  "defaultRole": {
+    "name": "default-roles-westyx-nexus",
+    "composites": {
+      "realm": [
+        "westyx_user",
+        "offline_access",
+        "uma_authorization"
+      ]
+    }
+  },
+  "clients": [
+    {
+      "clientId": "nexus-api",
+      "name": "Westyx Nexus Console and CLI",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": true,
+      "redirectUris": [
+        "${NEXUS_PUBLIC_URL}/*",
+        "http://127.0.0.1:*/*",
+        "http://localhost:*/*"
+      ],
+      "webOrigins": [
+        "${NEXUS_PUBLIC_URL}",
+        "+"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "oauth2.device.authorization.grant.enabled": "true",
+        "post.logout.redirect.uris": "${NEXUS_PUBLIC_URL}/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "active_tenant_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "userinfo.token.claim": "true",
+            "user.attribute": "active_tenant_id",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "active_tenant_id",
+            "jsonType.label": "String"
+          }
+        },
+        {
+          "name": "tenant_role",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "userinfo.token.claim": "true",
+            "user.attribute": "tenant_role",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "tenant_role",
+            "jsonType.label": "String"
+          }
+        },
+        {
+          "name": "nexus-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "nexus-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "nexus-backend-admin",
+      "name": "Westyx Nexus Backend Admin Service Account",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${NEXUS_KC_ADMIN_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false
+    }
+  ],
+  "users": [
+    {
+      "username": "service-account-nexus-backend-admin",
+      "enabled": true,
+      "serviceAccountClientId": "nexus-backend-admin",
+      "clientRoles": {
+        "realm-management": [
+          "manage-users",
+          "view-users",
+          "query-users",
+          "manage-realm",
+          "view-realm"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,322 @@
+{{- $fullName := include "nexus.fullname" . -}}
+{{- $secretName := include "nexus.secretName" . -}}
+{{- $dbSecretName := include "nexus.databaseSecretName" . -}}
+{{- $redisSecretName := include "nexus.redisSecretName" . -}}
+{{- $kcSecretName := include "nexus.keycloakSecretName" . -}}
+{{- $hasLicense := or .Values.nexus.license.existingSecret .Values.nexus.license.key -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullName }}-server
+  labels:
+    {{- include "nexus.componentLabels" (dict "context" . "component" "server") | nindent 4 }}
+spec:
+  {{- if not .Values.server.autoscaling.enabled }}
+  replicas: {{ .Values.server.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "nexus.componentSelectorLabels" (dict "context" . "component" "server") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "nexus.componentSelectorLabels" (dict "context" . "component" "server") | nindent 8 }}
+      {{- with .Values.server.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: migrate
+          image: "{{ .Values.server.image.repository }}:{{ .Values.server.image.tag }}"
+          imagePullPolicy: {{ .Values.server.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              if [ -n "${DB_WAIT_HOST:-}" ]; then
+                until nc -z -w 2 "$DB_WAIT_HOST" "${DB_WAIT_PORT:-5432}"; do
+                  echo "Waiting for PostgreSQL at ${DB_WAIT_HOST}:${DB_WAIT_PORT:-5432}..."
+                  sleep 2
+                done
+              fi
+              exec /app/scripts/migrate.sh
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            {{- toYaml .Values.server.migrateResources | nindent 12 }}
+          env:
+            {{- if .Values.postgresql.enabled }}
+            - name: DB_WAIT_HOST
+              value: {{ printf "%s-postgresql" $fullName | quote }}
+            - name: DB_WAIT_PORT
+              value: "5432"
+            {{- if not .Values.nexus.secrets.existingSecret }}
+            - name: MIGRATE_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $dbSecretName }}
+                  key: {{ .Values.externalDatabase.secretKeys.migrateDatabaseUrl }}
+            {{- else }}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $dbSecretName }}
+                  key: {{ .Values.nexus.secrets.keys.postgresPassword }}
+            - name: MIGRATE_DATABASE_URL
+              value: {{ printf "postgres://%s:$(POSTGRES_PASSWORD)@%s-postgresql:5432/%s?sslmode=%s" .Values.postgresql.auth.ownerUsername $fullName .Values.postgresql.auth.database .Values.postgresql.sslMode | quote }}
+            {{- end }}
+            {{- else }}
+            - name: DB_WAIT_HOST
+              value: {{ .Values.externalDatabase.host | quote }}
+            - name: DB_WAIT_PORT
+              value: {{ .Values.externalDatabase.port | quote }}
+            - name: MIGRATE_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $dbSecretName }}
+                  key: {{ .Values.externalDatabase.secretKeys.migrateDatabaseUrl }}
+            {{- end }}
+            {{- if .Values.nexus.customCA.enabled }}
+            - name: NEXUS_CA_BUNDLE_FILE
+              value: /etc/nexus/ca/ca-bundle.crt
+            - name: SSL_CERT_FILE
+              value: /etc/nexus/ca/ca-bundle.crt
+            {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.nexus.customCA.enabled }}
+            - name: custom-ca
+              mountPath: /etc/nexus/ca
+              readOnly: true
+            {{- end }}
+      containers:
+        - name: nexus-server
+          image: "{{ .Values.server.image.repository }}:{{ .Values.server.image.tag }}"
+          imagePullPolicy: {{ .Values.server.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            {{- toYaml .Values.server.resources | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: {{ .Values.server.livenessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.server.livenessProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.server.livenessProbe.timeoutSeconds }}
+            failureThreshold: {{ .Values.server.livenessProbe.failureThreshold }}
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: {{ .Values.server.readinessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.server.readinessProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.server.readinessProbe.timeoutSeconds }}
+            failureThreshold: {{ .Values.server.readinessProbe.failureThreshold }}
+          env:
+            - name: NEXUS_ENVIRONMENT
+              value: {{ .Values.nexus.environment | quote }}
+            - name: NEXUS_DOMAIN
+              value: {{ .Values.nexus.domain | quote }}
+            - name: NEXUS_PUBLIC_URL
+              value: {{ .Values.nexus.publicUrl | quote }}
+            - name: NEXUS_ALLOWED_ORIGINS
+              value: {{ join "," .Values.nexus.allowedOrigins | quote }}
+            - name: NEXUS_TRUSTED_PROXIES
+              value: {{ join "," .Values.nexus.trustedProxies | quote }}
+            - name: NEXUS_INVITE_ONLY
+              value: {{ .Values.nexus.inviteOnly | quote }}
+            - name: NEXUS_SELF_SERVE_BOOTSTRAP
+              value: {{ .Values.nexus.selfServeBootstrap | quote }}
+            - name: NEXUS_MAX_TENANTS
+              value: {{ .Values.nexus.maxTenants | quote }}
+            - name: NEXUS_NO_UPDATE_CHECK
+              value: {{ .Values.nexus.noUpdateCheck | quote }}
+            - name: NEXUS_LICENSE_CENTER_URL
+              value: {{ .Values.nexus.licenseCenterUrl | quote }}
+            - name: NEXUS_ENCRYPTION_KEY_ACTIVE
+              value: "1"
+            - name: NEXUS_ENCRYPTION_KEY_1
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: {{ .Values.nexus.secrets.keys.encryptionKey1 }}
+            - name: NEXUS_ENCRYPTION_KEY_2
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: {{ .Values.nexus.secrets.keys.encryptionKey2 }}
+                  optional: true
+            - name: NEXUS_WIF_SESSION_SIGNING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: {{ .Values.nexus.secrets.keys.wifSessionSigningKey }}
+            - name: NEXUS_WIF_SESSION_SIGNING_KEY_PREVIOUS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: {{ .Values.nexus.secrets.keys.wifSessionSigningKeyPrevious }}
+                  optional: true
+            {{- if and .Values.postgresql.enabled .Values.nexus.secrets.existingSecret }}
+            - name: NEXUS_APP_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $dbSecretName }}
+                  key: {{ .Values.nexus.secrets.keys.appDbPassword }}
+            - name: DATABASE_URL
+              value: {{ printf "postgres://%s:$(NEXUS_APP_DB_PASSWORD)@%s-postgresql:5432/%s?sslmode=%s" .Values.postgresql.auth.appUsername $fullName .Values.postgresql.auth.database .Values.postgresql.sslMode | quote }}
+            {{- else }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $dbSecretName }}
+                  key: {{ .Values.externalDatabase.secretKeys.databaseUrl }}
+            {{- if and (not .Values.postgresql.enabled) .Values.externalDatabase.readReplica.enabled }}
+            - name: DATABASE_READ_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $dbSecretName }}
+                  key: {{ .Values.externalDatabase.readReplica.secretKey }}
+            {{- end }}
+            {{- end }}
+            {{- if and .Values.valkey.enabled .Values.nexus.secrets.existingSecret }}
+            - name: VALKEY_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $redisSecretName }}
+                  key: {{ .Values.nexus.secrets.keys.valkeyPassword }}
+            - name: REDIS_URL
+              value: {{ printf "redis://:$(VALKEY_PASSWORD)@%s-valkey:6379/0" $fullName | quote }}
+            {{- else }}
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $redisSecretName }}
+                  key: {{ .Values.externalRedis.secretKeys.redisUrl }}
+            {{- if and (not .Values.valkey.enabled) .Values.externalRedis.sentinel.enabled }}
+            - name: REDIS_SENTINEL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $redisSecretName }}
+                  key: {{ .Values.externalRedis.secretKeys.sentinelPassword }}
+            {{- end }}
+            {{- end }}
+            - name: KEYCLOAK_ISSUER
+              value: {{ include "nexus.keycloakIssuer" . | quote }}
+            - name: KEYCLOAK_JWKS_URL
+              value: {{ include "nexus.keycloakJwksUrl" . | quote }}
+            - name: NEXUS_KC_ADMIN_BASE_URL
+              value: {{ include "nexus.keycloakAdminBaseUrl" . | quote }}
+            - name: NEXUS_KC_REALM
+              value: {{ include "nexus.keycloakRealm" . | quote }}
+            - name: NEXUS_FRONTEND_KC_CLIENT_ID
+              value: {{ include "nexus.keycloakClientId" . | quote }}
+            - name: KEYCLOAK_ALLOWED_CLIENT_IDS
+              value: {{ include "nexus.keycloakAllowedClientIds" . | quote }}
+            - name: NEXUS_KC_ADMIN_CLIENT_ID
+              value: {{ include "nexus.keycloakAdminClientId" . | quote }}
+            {{- if or .Values.keycloak.enabled .Values.nexus.inviteOnly }}
+            - name: NEXUS_KC_ADMIN_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $kcSecretName }}
+                  key: {{ if .Values.keycloak.enabled }}{{ .Values.nexus.secrets.keys.kcAdminClientSecret }}{{ else }}{{ .Values.externalKeycloak.secretKey }}{{ end }}
+            {{- end }}
+            {{- if .Values.nexus.customCA.enabled }}
+            - name: NEXUS_CA_BUNDLE_FILE
+              value: /etc/nexus/ca/ca-bundle.crt
+            - name: SSL_CERT_FILE
+              value: /etc/nexus/ca/ca-bundle.crt
+            {{- end }}
+            {{- if $hasLicense }}
+            - name: NEXUS_LICENSE_FILE
+              value: /etc/nexus/license/license.lic
+            {{- end }}
+            {{- with .Values.nexus.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.nexus.customCA.enabled }}
+            - name: custom-ca
+              mountPath: /etc/nexus/ca
+              readOnly: true
+            {{- end }}
+            {{- if $hasLicense }}
+            - name: license
+              mountPath: /etc/nexus/license
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if .Values.nexus.customCA.enabled }}
+        - name: custom-ca
+          {{- if .Values.nexus.customCA.existingSecret }}
+          secret:
+            secretName: {{ .Values.nexus.customCA.existingSecret }}
+            items:
+              - key: {{ .Values.nexus.customCA.key }}
+                path: ca-bundle.crt
+          {{- else }}
+          configMap:
+            name: {{ .Values.nexus.customCA.existingConfigMap }}
+            items:
+              - key: {{ .Values.nexus.customCA.key }}
+                path: ca-bundle.crt
+          {{- end }}
+        {{- end }}
+        {{- if $hasLicense }}
+        - name: license
+          secret:
+            secretName: {{ include "nexus.licenseSecretName" . }}
+            items:
+              - key: {{ .Values.nexus.license.secretKey }}
+                path: license.lic
+        {{- end }}
+      {{- with .Values.server.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.server.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.server.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

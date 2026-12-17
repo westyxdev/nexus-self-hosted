@@ -1,0 +1,214 @@
+name: CI & Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*.*.*"
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate Helm, Compose & Security Config
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Verify synced chart files and script permissions
+        run: |
+          diff -u scripts/init-postgres-rls.sh charts/nexus/files/init-postgres-rls.sh
+          diff -u keycloak/nexus-realm.template.json charts/nexus/files/nexus-realm.template.json
+          test -x scripts/init-postgres-rls.sh
+          test -x scripts/generate-secrets.sh
+          python3 -m json.tool keycloak/nexus-realm.template.json > /dev/null
+          python3 -m json.tool charts/nexus/values.schema.json > /dev/null
+
+      - name: Public repository hygiene check
+        run: |
+          if grep -rnE '\.work/|docs/superpowers|superadmin|replace_with_real' \
+            --exclude-dir=.git --exclude-dir=.github .; then
+            echo "error: forbidden internal reference found in public repository" >&2
+            exit 1
+          fi
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v3.17.3
+
+      - name: Helm lint and template matrix
+        run: |
+          helm lint charts/nexus
+
+          mkdir -p /tmp/rendered
+          # 1. Default bundled (external/pre-created secret)
+          helm template nexus charts/nexus > /tmp/rendered/default-existing-secret.yaml
+
+          # 2. Default bundled (chart-managed secret with strict 32-byte / >=32-byte validation)
+          helm template nexus charts/nexus \
+            --set nexus.secrets.existingSecret="" \
+            --set nexus.secrets.encryptionKey1="0123456789abcdef0123456789abcdef" \
+            --set nexus.secrets.wifSessionSigningKey="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" \
+            --set nexus.secrets.postgresPassword="test-pg-password" \
+            --set nexus.secrets.appDbPassword="test-app-password" \
+            --set nexus.secrets.valkeyPassword="test-valkey-password" \
+            --set nexus.secrets.kcBootstrapAdminPassword="test-kc-admin-password" \
+            --set nexus.secrets.kcAdminClientSecret="test-kc-client-secret" \
+            > /tmp/rendered/default-chart-secret.yaml
+
+          # 3-6. Cloud managed & air-gapped example presets
+          for f in charts/nexus/examples/values-*.yaml; do
+            name="$(basename "$f" .yaml)"
+            echo "Rendering $f..."
+            helm template nexus charts/nexus -f "$f" > "/tmp/rendered/${name}.yaml"
+          done
+
+          # Negative checks: reject non-32-byte encryption key or short WIF signing key
+          if helm template nexus charts/nexus \
+            --set nexus.secrets.existingSecret="" \
+            --set nexus.secrets.encryptionKey1="dGhpcy1pcy1hLTQ0LWNoYXItYmFzZTY0LXN0cmluZyE=" \
+            --set nexus.secrets.wifSessionSigningKey="0123456789abcdef0123456789abcdef" \
+            --set nexus.secrets.postgresPassword="p" \
+            --set nexus.secrets.appDbPassword="a" \
+            --set nexus.secrets.valkeyPassword="v" \
+            --set nexus.secrets.kcBootstrapAdminPassword="k" \
+            --set nexus.secrets.kcAdminClientSecret="c" >/dev/null 2>&1; then
+            echo "error: expected helm template to reject non-32-byte encryptionKey1" >&2
+            exit 1
+          fi
+
+          if helm template nexus charts/nexus \
+            --set nexus.secrets.existingSecret="" \
+            --set nexus.secrets.encryptionKey1="0123456789abcdef0123456789abcdef" \
+            --set nexus.secrets.wifSessionSigningKey="too-short" \
+            --set nexus.secrets.postgresPassword="p" \
+            --set nexus.secrets.appDbPassword="a" \
+            --set nexus.secrets.valkeyPassword="v" \
+            --set nexus.secrets.kcBootstrapAdminPassword="k" \
+            --set nexus.secrets.kcAdminClientSecret="c" >/dev/null 2>&1; then
+            echo "error: expected helm template to reject short wifSessionSigningKey" >&2
+            exit 1
+          fi
+
+      - name: Validate Compose configuration
+        run: |
+          docker compose -f compose/compose.yaml --env-file compose/.env.example config -q
+          docker compose -f compose/compose.yaml --env-file compose/.env.example --profile proxy config -q
+
+      - name: Set up Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+
+      - name: Run Trivy config scan
+        run: |
+          trivy config --exit-code 1 --severity HIGH,CRITICAL .
+          trivy config --exit-code 1 --severity HIGH,CRITICAL /tmp/rendered
+
+  release:
+    name: Publish OCI Chart, Compose Bundle & Update Release Metadata
+    needs: [validate]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Enforce stable semver release tag
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "error: release tag '$TAG' must match ^v[0-9]+\\.[0-9]+\\.[0-9]+\$" >&2
+            exit 1
+          fi
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v3.17.3
+
+      - name: Set up crane
+        uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
+
+      - name: Verify pinned GHCR server and console images exist
+        id: images
+        run: |
+          APP_VERSION="$(awk -F': *' '$1 == "appVersion" { gsub(/"/, "", $2); print $2; exit }' charts/nexus/Chart.yaml)"
+          SERVER_VERSION="${APP_VERSION#v}"
+          SERVER_TAG="$(awk '/^server:/{f=1} f && /^  image:/{i=1} f && i && /^    tag:/{gsub(/"/, "", $2); print $2; exit}' charts/nexus/values.yaml)"
+          CONSOLE_TAG="$(awk '/^console:/{f=1} f && /^  image:/{i=1} f && i && /^    tag:/{gsub(/"/, "", $2); print $2; exit}' charts/nexus/values.yaml)"
+
+          if [ -z "$SERVER_VERSION" ] || [ -z "$SERVER_TAG" ] || [ -z "$CONSOLE_TAG" ]; then
+            echo "error: failed to parse appVersion or pinned image tags" >&2
+            exit 1
+          fi
+
+          if [ "$SERVER_TAG" != "v${SERVER_VERSION}" ] || [ "$CONSOLE_TAG" != "v${SERVER_VERSION}" ]; then
+            echo "error: Chart.yaml appVersion ($APP_VERSION) must match server.image.tag ($SERVER_TAG) and console.image.tag ($CONSOLE_TAG)" >&2
+            exit 1
+          fi
+
+          crane manifest "ghcr.io/westyxdev/nexus-server:${SERVER_TAG}" > /dev/null
+          crane manifest "ghcr.io/westyxdev/nexus-console:${CONSOLE_TAG}" > /dev/null
+          echo "server_version=${SERVER_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Package and push OCI Helm chart
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          CHART_VERSION="${GITHUB_REF_NAME#v}"
+          printf '%s' "$GITHUB_TOKEN" | helm registry login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          helm package charts/nexus --version "${CHART_VERSION}"
+          helm push "nexus-${CHART_VERSION}.tgz" oci://ghcr.io/westyxdev/charts
+
+      - name: Create Compose bundle tarball and GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          CHART_VERSION="${TAG#v}"
+          TARBALL="nexus-compose-${TAG}.tar.gz"
+          tar -czf "${TARBALL}" \
+            LICENSE \
+            README.md \
+            cosign.pub \
+            compose/ \
+            scripts/ \
+            keycloak/
+          gh release create "${TAG}" \
+            "${TARBALL}" \
+            "nexus-${CHART_VERSION}.tgz" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "Westyx Nexus Self-Hosted ${TAG}" \
+            --generate-notes
+
+      - name: Update canonical Self-Hosted latest release metadata
+        env:
+          NEXUS_LICENSE_RELEASE_TOKEN: ${{ secrets.NEXUS_LICENSE_RELEASE_TOKEN }}
+          SERVER_VERSION: ${{ steps.images.outputs.server_version }}
+        run: |
+          if [ -z "${NEXUS_LICENSE_RELEASE_TOKEN}" ]; then
+            echo "error: NEXUS_LICENSE_RELEASE_TOKEN secret is required" >&2
+            exit 1
+          fi
+          PAYLOAD="$(printf '{"latest_version":"%s","release_url":"https://github.com/%s/releases/tag/%s","security_update":false}' \
+            "${SERVER_VERSION}" "${GITHUB_REPOSITORY}" "${GITHUB_REF_NAME}")"
+          STATUS_CODE="$(curl -sS -o /tmp/release-resp.json -w '%{http_code}' \
+            -X PUT "https://api.westyx.dev/v1/internal/self-hosted/latest" \
+            -H "Authorization: Bearer ${NEXUS_LICENSE_RELEASE_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d "${PAYLOAD}")"
+          echo "PUT /v1/internal/self-hosted/latest -> HTTP ${STATUS_CODE}"
+          rm -f /tmp/release-resp.json
+          if [ "${STATUS_CODE}" -lt 200 ] || [ "${STATUS_CODE}" -ge 300 ]; then
+            exit 1
+          fi

@@ -1,0 +1,75 @@
+# Preset: GCP GKE + Cloud SQL for PostgreSQL + Cloud Memorystore for Redis/Valkey
+# Prerequisites:
+#   1. Run scripts/init-managed-postgres-rls.sql on Cloud SQL connected as the owner role.
+#   2. Use direct Cloud SQL Private IP or Cloud SQL Auth Proxy sidecar (session mode).
+#   3. Create Kubernetes Secret 'nexus-secrets' and ConfigMap 'nexus-gcp-ca' (if using SSL CA verification).
+
+nexus:
+  domain: nexus.gcp.example.com
+  publicUrl: https://app.nexus.gcp.example.com
+  apiBaseUrl: https://api.nexus.gcp.example.com
+  allowedOrigins:
+    - https://app.nexus.gcp.example.com
+  trustedProxies:
+    - 10.0.0.0/8
+    - 130.211.0.0/22
+    - 35.191.0.0/16
+  secrets:
+    existingSecret: nexus-secrets
+  customCA:
+    enabled: true
+    existingConfigMap: nexus-gcp-ca
+    key: ca-bundle.crt
+
+postgresql:
+  enabled: false
+
+externalDatabase:
+  host: 10.10.0.10
+  port: 5432
+  existingSecret: nexus-secrets
+  secretKeys:
+    databaseUrl: database-url
+    migrateDatabaseUrl: migrate-database-url
+  readReplica:
+    enabled: false
+
+valkey:
+  enabled: false
+
+externalRedis:
+  existingSecret: nexus-secrets
+  secretKeys:
+    redisUrl: redis-url
+
+keycloak:
+  enabled: false
+
+externalKeycloak:
+  issuer: https://auth.nexus.gcp.example.com/realms/westyx-nexus
+  jwksUrl: https://auth.nexus.gcp.example.com/realms/westyx-nexus/protocol/openid-connect/certs
+  adminBaseUrl: https://auth.nexus.gcp.example.com
+  publicUrl: https://auth.nexus.gcp.example.com
+  realm: westyx-nexus
+  clientId: nexus-api
+  allowedClientIds: nexus-api
+  adminClientId: nexus-backend-admin
+  existingSecret: nexus-secrets
+  secretKey: kc-admin-client-secret
+
+console:
+  csp:
+    connectSrc: "https://api.nexus.gcp.example.com https://auth.nexus.gcp.example.com"
+    frameSrc: "https://auth.nexus.gcp.example.com"
+    formAction: "https://auth.nexus.gcp.example.com"
+    scriptSrcExtra: ""
+    styleSrcExtra: ""
+    imgSrcExtra: ""
+    permissionsPolicyPayment: "payment=()"
+
+ingress:
+  enabled: true
+  className: gce
+  apiHost: api.nexus.gcp.example.com
+  consoleHost: app.nexus.gcp.example.com
+  keycloakHost: auth.nexus.gcp.example.com
