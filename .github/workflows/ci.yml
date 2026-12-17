@@ -21,7 +21,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Verify synced chart files and script permissions
+      - name: Verify synced chart files, version parity, and script permissions
         run: |
           diff -u scripts/init-postgres-rls.sh charts/nexus/files/init-postgres-rls.sh
           diff -u keycloak/nexus-realm.template.json charts/nexus/files/nexus-realm.template.json
@@ -29,6 +29,20 @@ jobs:
           test -x scripts/generate-secrets.sh
           python3 -m json.tool keycloak/nexus-realm.template.json > /dev/null
           python3 -m json.tool charts/nexus/values.schema.json > /dev/null
+
+          APP_VERSION="$(awk -F': *' '$1 == "appVersion" { gsub(/"/, "", $2); print $2; exit }' charts/nexus/Chart.yaml)"
+          SERVER_TAG="$(awk '/^server:/{f=1} f && /^  image:/{i=1} f && i && /^    tag:/{gsub(/"/, "", $2); print $2; exit}' charts/nexus/values.yaml)"
+          CONSOLE_TAG="$(awk '/^console:/{f=1} f && /^  image:/{i=1} f && i && /^    tag:/{gsub(/"/, "", $2); print $2; exit}' charts/nexus/values.yaml)"
+          ENV_SERVER="$(awk -F= '$1 == "NEXUS_SERVER_VERSION" { print $2; exit }' compose/.env.example)"
+          ENV_CONSOLE="$(awk -F= '$1 == "NEXUS_CONSOLE_VERSION" { print $2; exit }' compose/.env.example)"
+          GEN_SERVER="$(awk -F= '$1 == "NEXUS_SERVER_VERSION" { print $2; exit }' scripts/generate-secrets.sh)"
+          GEN_CONSOLE="$(awk -F= '$1 == "NEXUS_CONSOLE_VERSION" { print $2; exit }' scripts/generate-secrets.sh)"
+
+          test "$SERVER_TAG" = "v${APP_VERSION#v}"
+          test "$SERVER_TAG" = "v${ENV_SERVER}"
+          test "$SERVER_TAG" = "v${GEN_SERVER}"
+          test "$CONSOLE_TAG" = "v${ENV_CONSOLE}"
+          test "$CONSOLE_TAG" = "v${GEN_CONSOLE}"
 
       - name: Public repository hygiene check
         run: |
@@ -152,8 +166,13 @@ jobs:
             exit 1
           fi
 
-          if [ "$SERVER_TAG" != "v${SERVER_VERSION}" ] || [ "$CONSOLE_TAG" != "v${SERVER_VERSION}" ]; then
-            echo "error: Chart.yaml appVersion ($APP_VERSION) must match server.image.tag ($SERVER_TAG) and console.image.tag ($CONSOLE_TAG)" >&2
+          if [ "$SERVER_TAG" != "v${SERVER_VERSION}" ]; then
+            echo "error: Chart.yaml appVersion ($APP_VERSION) must match server.image.tag ($SERVER_TAG)" >&2
+            exit 1
+          fi
+
+          if ! printf '%s' "$CONSOLE_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([+-].+)?$'; then
+            echo "error: console.image.tag ($CONSOLE_TAG) must be a valid semver tag (^v[0-9]+\\.[0-9]+\\.[0-9]+([+-].+)?$)" >&2
             exit 1
           fi
 
