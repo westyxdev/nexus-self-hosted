@@ -68,11 +68,47 @@ Alternatively, paste the `nxlic1...` token directly in the Platform Admin UI or 
 
 ## 5. Keycloak Realm Secret Rotation
 
-Keycloak's `--import-realm` skips existing realms on subsequent restarts. If you rotate `NEXUS_KC_ADMIN_CLIENT_SECRET` after first boot, update the client secret inside Keycloak with `kcadm.sh`:
+Keycloak's `--import-realm` skips existing realms on subsequent restarts. If you rotate `NEXUS_KC_ADMIN_CLIENT_SECRET` in `compose/.env` after first boot, update the client secret inside Keycloak with `kcadm.sh` as well.
+
+Because the `keycloak` container runs with a read-only root filesystem, pass `--config /tmp/kcadm.config` and load `compose/.env` in your shell first:
+
+```sh
+set -a
+. compose/.env
+set +a
+
+docker compose -f compose/compose.yaml exec keycloak \
+  /opt/keycloak/bin/kcadm.sh config credentials \
+  --config /tmp/kcadm.config \
+  --server http://127.0.0.1:8080 --realm master \
+  --user "${KC_BOOTSTRAP_ADMIN_USERNAME:-admin}" \
+  --password "$KC_BOOTSTRAP_ADMIN_PASSWORD"
+
+CLIENT_UUID="$(docker compose -f compose/compose.yaml exec -T keycloak \
+  /opt/keycloak/bin/kcadm.sh get clients \
+  --config /tmp/kcadm.config \
+  -r "${NEXUS_KC_REALM:-westyx-nexus}" \
+  -q clientId="${NEXUS_KC_ADMIN_CLIENT_ID:-nexus-backend-admin}" \
+  --fields id --format csv --noquotes | tr -d '\r')"
+
+docker compose -f compose/compose.yaml exec keycloak \
+  /opt/keycloak/bin/kcadm.sh update "clients/${CLIENT_UUID}" \
+  --config /tmp/kcadm.config \
+  -r "${NEXUS_KC_REALM:-westyx-nexus}" \
+  -s secret="$NEXUS_KC_ADMIN_CLIENT_SECRET"
+```
+
+*(Replace `docker compose` with `podman compose` if using Podman.)* Then recreate `nexus-server` so it picks up the updated `NEXUS_KC_ADMIN_CLIENT_SECRET`:
+
+```sh
+docker compose -f compose/compose.yaml --env-file compose/.env up -d nexus-server
+```
+
+To apply the bundled `westyx` login and email theme on an existing installation (where `--import-realm` skipped the already-initialized realm):
 
 ```sh
 docker compose -f compose/compose.yaml exec keycloak \
-  /opt/keycloak/bin/kcadm.sh config credentials --server http://127.0.0.1:8080 --realm master --user admin --password "$KC_BOOTSTRAP_ADMIN_PASSWORD"
-docker compose -f compose/compose.yaml exec keycloak \
-  /opt/keycloak/bin/kcadm.sh update clients/<CLIENT_UUID> -r westyx-nexus -s secret="$NEXUS_KC_ADMIN_CLIENT_SECRET"
+  /opt/keycloak/bin/kcadm.sh update "realms/${NEXUS_KC_REALM:-westyx-nexus}" \
+  --config /tmp/kcadm.config \
+  -s loginTheme=westyx -s emailTheme=westyx
 ```

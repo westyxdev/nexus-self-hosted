@@ -25,6 +25,7 @@ jobs:
         run: |
           diff -u scripts/init-postgres-rls.sh charts/nexus/files/init-postgres-rls.sh
           diff -u keycloak/nexus-realm.template.json charts/nexus/files/nexus-realm.template.json
+          diff -ru keycloak/themes/westyx charts/nexus/files/themes/westyx
           test -x scripts/init-postgres-rls.sh
           test -x scripts/generate-secrets.sh
           python3 -m json.tool keycloak/nexus-realm.template.json > /dev/null
@@ -49,6 +50,11 @@ jobs:
           if grep -rnE '\.work/|docs/superpowers|superadmin|replace_with_real' \
             --exclude-dir=.git --exclude-dir=.github .; then
             echo "error: forbidden internal reference found in public repository" >&2
+            exit 1
+          fi
+          if grep -rnE 'westyx\.dev|googleapis|stripe' \
+            keycloak/themes/westyx/ charts/nexus/files/themes/westyx/; then
+            echo "error: forbidden SaaS or external CDN reference found in self-hosted Keycloak theme" >&2
             exit 1
           fi
 
@@ -83,6 +89,34 @@ jobs:
             echo "Rendering $f..."
             helm template nexus charts/nexus -f "$f" > "/tmp/rendered/${name}.yaml"
           done
+
+          # 7. Bundled Keycloak with theme disabled
+          helm template nexus charts/nexus \
+            --set keycloak.theme.enabled=false \
+            > /tmp/rendered/keycloak-theme-disabled.yaml
+          if grep -q 'keycloak-theme' /tmp/rendered/keycloak-theme-disabled.yaml; then
+            echo "error: expected no keycloak-theme ConfigMap or mount when keycloak.theme.enabled=false" >&2
+            exit 1
+          fi
+
+          # 8. External BYOC Keycloak (keycloak.enabled=false)
+          helm template nexus charts/nexus \
+            --set keycloak.enabled=false \
+            --set externalKeycloak.issuer="https://idp.example.com/realms/nexus" \
+            --set externalKeycloak.jwksUrl="https://idp.example.com/realms/nexus/protocol/openid-connect/certs" \
+            --set externalKeycloak.adminBaseUrl="https://idp.example.com" \
+            --set externalKeycloak.publicUrl="https://idp.example.com" \
+            --set externalKeycloak.existingSecret="nexus-external-kc" \
+            > /tmp/rendered/keycloak-external.yaml
+          if grep -q 'keycloak-theme' /tmp/rendered/keycloak-external.yaml; then
+            echo "error: expected no keycloak-theme ConfigMap or mount when keycloak.enabled=false" >&2
+            exit 1
+          fi
+
+          # Verify helm package includes theme assets
+          helm package charts/nexus -d /tmp/helm-pkg
+          tar -tzf /tmp/helm-pkg/nexus-*.tgz | grep -q '^nexus/files/themes/westyx/login/theme.properties$'
+          rm -rf /tmp/helm-pkg
 
           # Negative checks: reject non-32-byte encryption key or short WIF signing key
           if helm template nexus charts/nexus \

@@ -240,6 +240,9 @@ keycloak:
   allowedClientIds: nexus-api
   adminClientId: nexus-backend-admin
   adminUsername: admin
+  theme:
+    enabled: true
+    name: westyx
   persistence:
     enabled: true
     storageClass: ""

@@ -290,6 +290,14 @@
         "allowedClientIds": { "type": "string" },
         "adminClientId": { "type": "string", "minLength": 1 },
         "adminUsername": { "type": "string", "minLength": 1 },
+        "theme": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "name": { "type": "string", "minLength": 1, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*$" }
+          }
+        },
         "persistence": { "type": "object" },
         "db": {
           "type": "object",

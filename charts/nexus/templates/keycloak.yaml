@@ -7,6 +7,14 @@
     {{- fail "keycloak.db.url, keycloak.db.username, and keycloak.db.existingSecret are required when keycloak.db.vendor=postgres." -}}
   {{- end }}
 {{- end }}
+{{- if .Values.keycloak.theme.enabled }}
+  {{- if not (regexMatch "^[a-zA-Z0-9][a-zA-Z0-9._-]*$" .Values.keycloak.theme.name) }}
+    {{- fail "keycloak.theme.name must match ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ when keycloak.theme.enabled is true." -}}
+  {{- end }}
+  {{- if has .Values.keycloak.theme.name (list "keycloak" "keycloak.v2" "base") }}
+    {{- fail "keycloak.theme.name cannot override built-in Keycloak themes (keycloak, keycloak.v2, base)." -}}
+  {{- end }}
+{{- end }}
 {{- $fullName := include "nexus.fullname" . -}}
 {{- $secretName := include "nexus.secretName" . -}}
 apiVersion: v1
@@ -53,6 +61,10 @@ spec:
       {{- include "nexus.componentSelectorLabels" (dict "context" . "component" "keycloak") | nindent 6 }}
   template:
     metadata:
+      {{- if .Values.keycloak.theme.enabled }}
+      annotations:
+        checksum/keycloak-theme: {{ include (print $.Template.BasePath "/keycloak-theme-configmap.yaml") . | sha256sum }}
+      {{- end }}
       labels:
         {{- include "nexus.componentSelectorLabels" (dict "context" . "component" "keycloak") | nindent 8 }}
     spec:
@@ -114,11 +126,15 @@ spec:
               }
               {
                 line = $0
+                if (index(line, "${NEXUS_KC_LOGIN_THEME}") > 0 && ENVIRON["NEXUS_KC_LOGIN_THEME"] == "") next
+                if (index(line, "${NEXUS_KC_EMAIL_THEME}") > 0 && ENVIRON["NEXUS_KC_EMAIL_THEME"] == "") next
                 line = replace_lit(line, "westyx-nexus", ENVIRON["NEXUS_KC_REALM"])
                 line = replace_lit(line, "nexus-api", ENVIRON["NEXUS_KC_CLIENT_ID"])
                 line = replace_lit(line, "nexus-backend-admin", ENVIRON["NEXUS_KC_ADMIN_CLIENT_ID"])
                 line = replace_lit(line, "${NEXUS_KC_ADMIN_CLIENT_SECRET}", ENVIRON["NEXUS_KC_ADMIN_CLIENT_SECRET"])
                 line = replace_lit(line, "${NEXUS_PUBLIC_URL}", ENVIRON["NEXUS_PUBLIC_URL"])
+                line = replace_lit(line, "${NEXUS_KC_LOGIN_THEME}", ENVIRON["NEXUS_KC_LOGIN_THEME"])
+                line = replace_lit(line, "${NEXUS_KC_EMAIL_THEME}", ENVIRON["NEXUS_KC_EMAIL_THEME"])
                 print line
               }' /templates/nexus-realm.template.json > /import/nexus-realm.json
           securityContext:
@@ -146,6 +162,10 @@ spec:
               value: {{ .Values.keycloak.clientId | quote }}
             - name: NEXUS_KC_ADMIN_CLIENT_ID
               value: {{ .Values.keycloak.adminClientId | quote }}
+            - name: NEXUS_KC_LOGIN_THEME
+              value: {{ ternary .Values.keycloak.theme.name "" .Values.keycloak.theme.enabled | quote }}
+            - name: NEXUS_KC_EMAIL_THEME
+              value: {{ ternary .Values.keycloak.theme.name "" .Values.keycloak.theme.enabled | quote }}
           volumeMounts:
             - name: realm-template
               mountPath: /templates
@@ -236,12 +256,28 @@ spec:
             - name: realm-import
               mountPath: /opt/keycloak/data/import
               readOnly: true
+            {{- if .Values.keycloak.theme.enabled }}
+            - name: keycloak-theme
+              mountPath: /opt/keycloak/themes/{{ .Values.keycloak.theme.name }}
+              readOnly: true
+            {{- end }}
             - name: tmp
               mountPath: /tmp
       volumes:
         - name: realm-template
           configMap:
             name: {{ $fullName }}-keycloak-realm
+        {{- if .Values.keycloak.theme.enabled }}
+        - name: keycloak-theme
+          configMap:
+            name: {{ $fullName }}-keycloak-theme
+            items:
+            {{- range $path, $_ := .Files.Glob "files/themes/westyx/**" }}
+              {{- $relPath := trimPrefix "files/themes/westyx/" $path }}
+              - key: {{ replace "/" "__" $relPath | quote }}
+                path: {{ $relPath | quote }}
+            {{- end }}
+        {{- end }}
         - name: realm-import
           emptyDir: {}
         - name: keycloak-quarkus

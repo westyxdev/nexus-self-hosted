@@ -22,9 +22,14 @@ Critical Reminders:
    Keycloak's --import-realm skips realms that already exist in storage on subsequent restarts.
    To rotate the {{ .Values.keycloak.adminClientId }} client secret in an already-initialized realm:
      kubectl exec -n {{ .Release.Namespace }} sts/{{ include "nexus.fullname" . }}-keycloak -- \
-       /opt/keycloak/bin/kcadm.sh config credentials --server http://127.0.0.1:8080 --realm master --user {{ .Values.keycloak.adminUsername }} --password <ADMIN_PASSWORD>
+       /opt/keycloak/bin/kcadm.sh config credentials --config /tmp/kcadm.config --server http://127.0.0.1:8080 --realm master --user {{ .Values.keycloak.adminUsername }} --password <ADMIN_PASSWORD>
      kubectl exec -n {{ .Release.Namespace }} sts/{{ include "nexus.fullname" . }}-keycloak -- \
-       /opt/keycloak/bin/kcadm.sh update clients/<CLIENT_UUID> -r {{ .Values.keycloak.realm }} -s secret=<NEW_SECRET>
+       /opt/keycloak/bin/kcadm.sh update clients/<CLIENT_UUID> --config /tmp/kcadm.config -r {{ .Values.keycloak.realm }} -s secret=<NEW_SECRET>
+{{- if .Values.keycloak.theme.enabled }}
+   To apply the {{ .Values.keycloak.theme.name }} login/email theme to an already-initialized realm after upgrading:
+     kubectl exec -n {{ .Release.Namespace }} sts/{{ include "nexus.fullname" . }}-keycloak -- \
+       /opt/keycloak/bin/kcadm.sh update realms/{{ .Values.keycloak.realm }} --config /tmp/kcadm.config -s loginTheme={{ .Values.keycloak.theme.name }} -s emailTheme={{ .Values.keycloak.theme.name }}
+{{- end }}
 {{- end }}
 4. License Status:
    Without a license key, the instance starts in a 7-day evaluation mode (1 tenant, 2 projects, 3 users).
