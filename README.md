@@ -32,7 +32,7 @@ cosign verify \
 cosign verify \
   --key https://raw.githubusercontent.com/westyxdev/nexus-self-hosted/main/cosign.pub \
   --insecure-ignore-tlog \
-  ghcr.io/westyxdev/nexus-console:v0.19.1
+  ghcr.io/westyxdev/nexus-console:v0.19.2
 ```
 
 ## Licensing & Evaluation Mode

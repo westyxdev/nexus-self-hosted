@@ -33,7 +33,7 @@ server:
 console:
   image:
     repository: registry.corp.local/westyx/nexus-console
-    tag: "v0.19.1"
+    tag: "v0.19.2"
   csp:
     connectSrc: "https://api.nexus.corp.local https://auth.nexus.corp.local"
     frameSrc: "https://auth.nexus.corp.local"
