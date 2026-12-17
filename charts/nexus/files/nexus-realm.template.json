@@ -45,6 +45,7 @@
       "serviceAccountsEnabled": false,
       "fullScopeAllowed": true,
       "redirectUris": [
+        "${NEXUS_PUBLIC_URL}",
         "${NEXUS_PUBLIC_URL}/*",
         "http://127.0.0.1:*/*",
         "http://localhost:*/*"
@@ -56,7 +57,7 @@
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "oauth2.device.authorization.grant.enabled": "true",
-        "post.logout.redirect.uris": "${NEXUS_PUBLIC_URL}/*"
+        "post.logout.redirect.uris": "${NEXUS_PUBLIC_URL}##${NEXUS_PUBLIC_URL}/*"
       },
       "protocolMappers": [
         {
