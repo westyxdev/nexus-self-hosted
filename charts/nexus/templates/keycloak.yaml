@@ -88,8 +88,8 @@ spec:
             - /bin/sh
             - -ec
             - |
-              cp -a /opt/keycloak/lib/quarkus/. /shared-quarkus/
-              cp -a /opt/keycloak/conf/. /shared-conf/
+              cp -r /opt/keycloak/lib/quarkus/. /shared-quarkus/
+              cp -r /opt/keycloak/conf/. /shared-conf/
           securityContext:
             runAsNonRoot: true
             runAsUser: 1000
@@ -115,6 +115,7 @@ spec:
             - /bin/sh
             - -ec
             - |
+              rm -f /import/*-realm.json
               awk '
               function replace_lit(str, pat, rep,    idx, out) {
                 out = ""
@@ -136,7 +137,7 @@ spec:
                 line = replace_lit(line, "${NEXUS_KC_LOGIN_THEME}", ENVIRON["NEXUS_KC_LOGIN_THEME"])
                 line = replace_lit(line, "${NEXUS_KC_EMAIL_THEME}", ENVIRON["NEXUS_KC_EMAIL_THEME"])
                 print line
-              }' /templates/nexus-realm.template.json > /import/nexus-realm.json
+              }' /templates/nexus-realm.template.json > "/import/${NEXUS_KC_REALM}-realm.json"
           securityContext:
             runAsNonRoot: true
             runAsUser: 1000
