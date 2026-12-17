@@ -183,7 +183,7 @@ services:
       start_period: 30s
 
   migrate:
-    image: ghcr.io/westyxdev/nexus-server:v${NEXUS_SERVER_VERSION:-0.21.0}
+    image: ghcr.io/westyxdev/nexus-server:v${NEXUS_SERVER_VERSION:-0.21.1}
     restart: "no"
     read_only: true
     security_opt:
@@ -195,12 +195,12 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    command: ["/app/scripts/migrate.sh"]
+    command: ["/app/nexus", "migrate"]
     environment:
       MIGRATE_DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-nexus}?sslmode=disable
 
   nexus-server:
-    image: ghcr.io/westyxdev/nexus-server:v${NEXUS_SERVER_VERSION:-0.21.0}
+    image: ghcr.io/westyxdev/nexus-server:v${NEXUS_SERVER_VERSION:-0.21.1}
     restart: unless-stopped
     read_only: true
     security_opt:
@@ -248,7 +248,7 @@ services:
     volumes:
       - ./certs:/etc/nexus/certs:ro
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O-", "http://127.0.0.1:8080/health"]
+      test: ["CMD", "/app/nexus", "healthcheck"]
       interval: 10s
       timeout: 3s
       retries: 6

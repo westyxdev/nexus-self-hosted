@@ -42,17 +42,10 @@ spec:
         - name: migrate
           image: "{{ .Values.server.image.repository }}:{{ .Values.server.image.tag }}"
           imagePullPolicy: {{ .Values.server.image.pullPolicy }}
+          # Built-in distroless subcommand: waits on DB_WAIT_HOST/DB_WAIT_PORT then runs migrate up.
           command:
-            - /bin/sh
-            - -ec
-            - |
-              if [ -n "${DB_WAIT_HOST:-}" ]; then
-                until nc -z -w 2 "$DB_WAIT_HOST" "${DB_WAIT_PORT:-5432}"; do
-                  echo "Waiting for PostgreSQL at ${DB_WAIT_HOST}:${DB_WAIT_PORT:-5432}..."
-                  sleep 2
-                done
-              fi
-              exec /app/scripts/migrate.sh
+            - /app/nexus
+            - migrate
           securityContext:
             runAsNonRoot: true
             runAsUser: 65534
