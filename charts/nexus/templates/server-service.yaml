@@ -1,3 +1,4 @@
+{{- $tunnel := .Values.nexus.tunnel | default dict -}}
 apiVersion: v1
 kind: Service
 metadata:
@@ -17,3 +18,33 @@ spec:
       protocol: TCP
   selector:
     {{- include "nexus.componentSelectorLabels" (dict "context" . "component" "server") | nindent 4 }}
+{{- if $tunnel.enabled }}
+---
+# Dedicated internal-only ClusterIP Service for wxnet tunnel listeners so setting
+# server.service.type=LoadBalancer or NodePort never exposes mTLS tunnel/admin ports.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "nexus.fullname" . }}-server-tunnel
+  labels:
+    {{- include "nexus.componentLabels" (dict "context" . "component" "server") | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: tunnel-data
+      port: {{ int (default 8444 $tunnel.listenPort) }}
+      targetPort: tunnel-data
+      protocol: TCP
+    - name: tunnel-internal
+      port: {{ int (default 8446 $tunnel.internalListenPort) }}
+      targetPort: tunnel-internal
+      protocol: TCP
+    {{- if $tunnel.adminEnabled }}
+    - name: tunnel-admin
+      port: {{ int (default 8445 $tunnel.adminListenPort) }}
+      targetPort: tunnel-admin
+      protocol: TCP
+    {{- end }}
+  selector:
+    {{- include "nexus.componentSelectorLabels" (dict "context" . "component" "server") | nindent 4 }}
+{{- end }}

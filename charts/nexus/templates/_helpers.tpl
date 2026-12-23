@@ -187,3 +187,41 @@ Resolved Keycloak realm, clientId, allowedClientIds, and URLs.
 {{- .Values.externalKeycloak.publicUrl -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Fail-closed validation for wxnet tunnel and closed-network WIF settings.
+*/}}
+{{- define "nexus.validateTunnelAndWif" -}}
+{{- $tunnel := .Values.nexus.tunnel | default dict -}}
+{{- $wif := .Values.nexus.wif | default dict -}}
+{{- if and $tunnel.adminEnabled (not $tunnel.enabled) -}}
+{{- fail "nexus.tunnel.adminEnabled=true requires nexus.tunnel.enabled=true" -}}
+{{- end -}}
+{{- if $tunnel.enabled -}}
+{{- if not $tunnel.existingSecret -}}
+{{- fail "nexus.tunnel.existingSecret is required when nexus.tunnel.enabled=true" -}}
+{{- end -}}
+{{- $dataPort := int (default 8444 $tunnel.listenPort) -}}
+{{- $internalPort := int (default 8446 $tunnel.internalListenPort) -}}
+{{- if or (eq $dataPort 8080) (eq $internalPort 8080) -}}
+{{- fail "nexus.tunnel listenPort and internalListenPort must not collide with HTTP port 8080" -}}
+{{- end -}}
+{{- if eq $dataPort $internalPort -}}
+{{- fail "nexus.tunnel.listenPort and nexus.tunnel.internalListenPort must be distinct" -}}
+{{- end -}}
+{{- if $tunnel.adminEnabled -}}
+{{- $adminPort := int (default 8445 $tunnel.adminListenPort) -}}
+{{- if eq $adminPort 8080 -}}
+{{- fail "nexus.tunnel.adminListenPort must not collide with HTTP port 8080" -}}
+{{- end -}}
+{{- if or (eq $adminPort $dataPort) (eq $adminPort $internalPort) -}}
+{{- fail "nexus.tunnel.adminListenPort must be distinct from listenPort and internalListenPort" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $privDomains := $wif.allowedPrivateDomains | default list -}}
+{{- $privCidrs := $wif.allowedPrivateCidrs | default list -}}
+{{- if and (gt (len $privDomains) 0) (eq (len $privCidrs) 0) -}}
+{{- fail "nexus.wif.allowedPrivateDomains requires nexus.wif.allowedPrivateCidrs to be set" -}}
+{{- end -}}
+{{- end -}}

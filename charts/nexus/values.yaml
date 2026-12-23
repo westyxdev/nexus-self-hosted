@@ -64,6 +64,35 @@ nexus:
     existingSecret: ""
     key: ca-bundle.crt
 
+  # Optional wxnet cross-network mTLS tunnel listeners (self-hosted only; requires a nexus-server
+  # image built with wxnet tunnel support). Requires a pre-created Kubernetes Secret holding the
+  # tunnel CA, server, and inner TLS material.
+  tunnel:
+    enabled: false
+    adminEnabled: false
+    listenPort: 8444
+    internalListenPort: 8446
+    adminListenPort: 8445
+    # Pre-created Secret mounted read-only at /etc/nexus/tunnel
+    existingSecret: ""
+    # Optional separate Secret for the admin connector CA (defaults to existingSecret when empty)
+    adminExistingSecret: ""
+    secretKeys:
+      connectorCA: connector-ca.pem
+      adminConnectorCA: admin-connector-ca.pem
+      serverCert: server.pem
+      serverKey: server.key
+      innerTlsCert: inner.pem
+      innerTlsKey: inner.key
+
+  # Optional closed-network Workload Identity Federation (WIF) private OIDC settings
+  # (self-hosted only; requires a nexus-server image built with private WIF support).
+  wif:
+    allowedPrivateCidrs: []
+    allowedPrivateDomains: []
+    trustK8sCA: false
+    wxnetHubAudience: ""
+
 # Nexus API Server (Go backend, USER 65534)
 server:
   replicaCount: 2
@@ -307,3 +336,13 @@ networkPolicy:
   ingressNamespaceSelector: {}
   allowExternalEgress: true
   externalEgressCidrs: []
+  # Fail-closed by default: when empty, no ingress rule is added for wxnet tunnel ports.
+  # Supply explicit NetworkPolicyPeer entries (namespaceSelector / podSelector) to allow connector pods.
+  tunnelIngressFrom: []
+  # Optional separate NetworkPolicyPeer list for the admin CLI listener (8445).
+  # Fail-closed by default: when empty, no ingress rule is added for the admin tunnel port.
+  tunnelAdminIngressFrom: []
+  # Optional extra egress rules for closed-network WIF OIDC issuers (e.g. Kubernetes API server
+  # on port 6443 when nexus.wif.trustK8sCA is true, or private OIDC issuers when allowExternalEgress is false).
+  # Each item is a standard Kubernetes NetworkPolicyEgressRule ({ to: [...], ports: [...] }).
+  wifEgress: []

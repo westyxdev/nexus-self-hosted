@@ -1,5 +1,6 @@
 {{- if .Values.networkPolicy.enabled }}
 {{- $fullName := include "nexus.fullname" . -}}
+{{- $tunnel := .Values.nexus.tunnel | default dict -}}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -55,6 +56,22 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
+    {{- if and $tunnel.enabled .Values.networkPolicy.tunnelIngressFrom }}
+    - from:
+        {{- toYaml .Values.networkPolicy.tunnelIngressFrom | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ int (default 8444 $tunnel.listenPort) }}
+        - protocol: TCP
+          port: {{ int (default 8446 $tunnel.internalListenPort) }}
+    {{- end }}
+    {{- if and $tunnel.enabled $tunnel.adminEnabled .Values.networkPolicy.tunnelAdminIngressFrom }}
+    - from:
+        {{- toYaml .Values.networkPolicy.tunnelAdminIngressFrom | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ int (default 8445 $tunnel.adminListenPort) }}
+    {{- end }}
   egress:
     {{- if .Values.postgresql.enabled }}
     - to:
@@ -102,6 +119,9 @@ spec:
           port: 6380
         - protocol: TCP
           port: 587
+    {{- end }}
+    {{- with .Values.networkPolicy.wifEgress }}
+    {{- toYaml . | nindent 4 }}
     {{- end }}
 ---
 apiVersion: networking.k8s.io/v1
