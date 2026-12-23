@@ -113,6 +113,40 @@ jobs:
             exit 1
           fi
 
+          # 9. wxnet tunnel enabled (admin disabled)
+          helm template nexus charts/nexus \
+            --set nexus.tunnel.enabled=true \
+            --set nexus.tunnel.existingSecret=wxnet-tunnel-certs \
+            > /tmp/rendered/tunnel-enabled.yaml
+          grep -q 'name: nexus-server-tunnel' /tmp/rendered/tunnel-enabled.yaml
+          grep -q 'name: tunnel-data' /tmp/rendered/tunnel-enabled.yaml
+          grep -q 'name: tunnel-internal' /tmp/rendered/tunnel-enabled.yaml
+          if grep -q 'NEXUS_TUNNEL_ADMIN_ENABLED' /tmp/rendered/tunnel-enabled.yaml; then
+            echo "error: expected no NEXUS_TUNNEL_ADMIN_ENABLED when tunnel.adminEnabled=false" >&2
+            exit 1
+          fi
+
+          # 10. wxnet tunnel + admin + NetworkPolicy connector selectors + closed-network WIF
+          helm template nexus charts/nexus \
+            --set nexus.tunnel.enabled=true \
+            --set nexus.tunnel.adminEnabled=true \
+            --set nexus.tunnel.existingSecret=wxnet-tunnel-certs \
+            --set nexus.wif.allowedPrivateCidrs[0]="10.0.0.0/8" \
+            --set nexus.wif.allowedPrivateDomains[0]="oidc.internal" \
+            --set nexus.wif.trustK8sCA=true \
+            --set nexus.wif.wxnetHubAudience="wxnet-hub-prod" \
+            --set networkPolicy.enabled=true \
+            --set networkPolicy.tunnelIngressFrom[0].podSelector.matchLabels.app=wxnet-connector \
+            --set networkPolicy.tunnelAdminIngressFrom[0].podSelector.matchLabels.app=wxnet-admin-connector \
+            --set networkPolicy.wifEgress[0].ports[0].protocol=TCP \
+            --set networkPolicy.wifEgress[0].ports[0].port=6443 \
+            > /tmp/rendered/tunnel-admin-wif.yaml
+          grep -q 'name: tunnel-admin' /tmp/rendered/tunnel-admin-wif.yaml
+          grep -q 'name: NEXUS_TUNNEL_ADMIN_ENABLED' /tmp/rendered/tunnel-admin-wif.yaml
+          grep -q 'name: NEXUS_WIF_TRUST_K8S_CA' /tmp/rendered/tunnel-admin-wif.yaml
+          grep -q 'name: kube-root-ca.crt' /tmp/rendered/tunnel-admin-wif.yaml
+          grep -q 'port: 6443' /tmp/rendered/tunnel-admin-wif.yaml
+
           # Verify helm package includes theme assets
           helm package charts/nexus -d /tmp/helm-pkg
           tar -tzf /tmp/helm-pkg/nexus-*.tgz | grep -q '^nexus/files/themes/westyx/login/theme.properties$'
@@ -142,6 +176,34 @@ jobs:
             --set nexus.secrets.kcBootstrapAdminPassword="k" \
             --set nexus.secrets.kcAdminClientSecret="c" >/dev/null 2>&1; then
             echo "error: expected helm template to reject short wifSessionSigningKey" >&2
+            exit 1
+          fi
+
+          # Negative checks: tunnel and closed-network WIF fail-closed validation
+          if helm template nexus charts/nexus \
+            --set nexus.tunnel.enabled=true >/dev/null 2>&1; then
+            echo "error: expected helm template to reject tunnel.enabled=true without existingSecret" >&2
+            exit 1
+          fi
+
+          if helm template nexus charts/nexus \
+            --set nexus.tunnel.adminEnabled=true >/dev/null 2>&1; then
+            echo "error: expected helm template to reject tunnel.adminEnabled=true without tunnel.enabled=true" >&2
+            exit 1
+          fi
+
+          if helm template nexus charts/nexus \
+            --set nexus.tunnel.enabled=true \
+            --set nexus.tunnel.existingSecret=wxnet-tunnel-certs \
+            --set nexus.tunnel.listenPort=8444 \
+            --set nexus.tunnel.internalListenPort=8444 >/dev/null 2>&1; then
+            echo "error: expected helm template to reject colliding tunnel ports" >&2
+            exit 1
+          fi
+
+          if helm template nexus charts/nexus \
+            --set nexus.wif.allowedPrivateDomains[0]="oidc.internal" >/dev/null 2>&1; then
+            echo "error: expected helm template to reject wif.allowedPrivateDomains without allowedPrivateCidrs" >&2
             exit 1
           fi
 

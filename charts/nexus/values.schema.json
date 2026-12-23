@@ -84,6 +84,41 @@
             "existingSecret": { "type": "string" },
             "key": { "type": "string", "minLength": 1 }
           }
+        },
+        "tunnel": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "adminEnabled": { "type": "boolean" },
+            "listenPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "internalListenPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "adminListenPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "existingSecret": { "type": "string" },
+            "adminExistingSecret": { "type": "string" },
+            "secretKeys": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "connectorCA": { "type": "string", "minLength": 1 },
+                "adminConnectorCA": { "type": "string", "minLength": 1 },
+                "serverCert": { "type": "string", "minLength": 1 },
+                "serverKey": { "type": "string", "minLength": 1 },
+                "innerTlsCert": { "type": "string", "minLength": 1 },
+                "innerTlsKey": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        },
+        "wif": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "allowedPrivateCidrs": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+            "allowedPrivateDomains": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+            "trustK8sCA": { "type": "boolean" },
+            "wxnetHubAudience": { "type": "string" }
+          }
         }
       }
     },
@@ -368,7 +403,19 @@
         "enabled": { "type": "boolean" },
         "ingressNamespaceSelector": { "type": "object" },
         "allowExternalEgress": { "type": "boolean" },
-        "externalEgressCidrs": { "type": "array", "items": { "type": "string" } }
+        "externalEgressCidrs": { "type": "array", "items": { "type": "string" } },
+        "tunnelIngressFrom": {
+          "type": "array",
+          "items": { "type": "object", "minProperties": 1 }
+        },
+        "tunnelAdminIngressFrom": {
+          "type": "array",
+          "items": { "type": "object", "minProperties": 1 }
+        },
+        "wifEgress": {
+          "type": "array",
+          "items": { "type": "object", "minProperties": 1 }
+        }
       }
     }
   }

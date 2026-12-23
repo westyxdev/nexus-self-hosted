@@ -1,9 +1,13 @@
+{{- include "nexus.validateTunnelAndWif" . -}}
 {{- $fullName := include "nexus.fullname" . -}}
 {{- $secretName := include "nexus.secretName" . -}}
 {{- $dbSecretName := include "nexus.databaseSecretName" . -}}
 {{- $redisSecretName := include "nexus.redisSecretName" . -}}
 {{- $kcSecretName := include "nexus.keycloakSecretName" . -}}
 {{- $hasLicense := or .Values.nexus.license.existingSecret .Values.nexus.license.key -}}
+{{- $tunnel := .Values.nexus.tunnel | default dict -}}
+{{- $tunnelKeys := $tunnel.secretKeys | default dict -}}
+{{- $wif := .Values.nexus.wif | default dict -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -111,6 +115,19 @@ spec:
             - name: http
               containerPort: 8080
               protocol: TCP
+            {{- if $tunnel.enabled }}
+            - name: tunnel-data
+              containerPort: {{ int (default 8444 $tunnel.listenPort) }}
+              protocol: TCP
+            - name: tunnel-internal
+              containerPort: {{ int (default 8446 $tunnel.internalListenPort) }}
+              protocol: TCP
+            {{- if $tunnel.adminEnabled }}
+            - name: tunnel-admin
+              containerPort: {{ int (default 8445 $tunnel.adminListenPort) }}
+              protocol: TCP
+            {{- end }}
+            {{- end }}
           securityContext:
             runAsNonRoot: true
             runAsUser: 65534
@@ -258,6 +275,48 @@ spec:
             - name: NEXUS_LICENSE_FILE
               value: /etc/nexus/license/license.lic
             {{- end }}
+            {{- if $tunnel.enabled }}
+            - name: NEXUS_TUNNEL_ENABLED
+              value: "true"
+            - name: NEXUS_TUNNEL_LISTEN_ADDR
+              value: {{ printf ":%d" (int (default 8444 $tunnel.listenPort)) | quote }}
+            - name: NEXUS_TUNNEL_INTERNAL_LISTEN_ADDR
+              value: {{ printf ":%d" (int (default 8446 $tunnel.internalListenPort)) | quote }}
+            - name: NEXUS_TUNNEL_CONNECTOR_CA_FILE
+              value: /etc/nexus/tunnel/connector-ca.pem
+            - name: NEXUS_TUNNEL_SERVER_CERT_FILE
+              value: /etc/nexus/tunnel/server.pem
+            - name: NEXUS_TUNNEL_SERVER_KEY_FILE
+              value: /etc/nexus/tunnel/server.key
+            - name: NEXUS_TUNNEL_INNER_TLS_CERT_FILE
+              value: /etc/nexus/tunnel/inner.pem
+            - name: NEXUS_TUNNEL_INNER_TLS_KEY_FILE
+              value: /etc/nexus/tunnel/inner.key
+            {{- if $tunnel.adminEnabled }}
+            - name: NEXUS_TUNNEL_ADMIN_ENABLED
+              value: "true"
+            - name: NEXUS_TUNNEL_ADMIN_LISTEN_ADDR
+              value: {{ printf ":%d" (int (default 8445 $tunnel.adminListenPort)) | quote }}
+            - name: NEXUS_TUNNEL_ADMIN_CONNECTOR_CA_FILE
+              value: {{ if $tunnel.adminExistingSecret }}/etc/nexus/tunnel-admin/admin-connector-ca.pem{{ else }}/etc/nexus/tunnel/admin-connector-ca.pem{{ end }}
+            {{- end }}
+            {{- end }}
+            {{- if $wif.wxnetHubAudience }}
+            - name: NEXUS_WXNET_HUB_AUDIENCE
+              value: {{ $wif.wxnetHubAudience | quote }}
+            {{- end }}
+            {{- if $wif.allowedPrivateCidrs }}
+            - name: NEXUS_WIF_ALLOWED_PRIVATE_CIDRS
+              value: {{ join "," $wif.allowedPrivateCidrs | quote }}
+            {{- end }}
+            {{- if $wif.allowedPrivateDomains }}
+            - name: NEXUS_WIF_ALLOWED_PRIVATE_DOMAINS
+              value: {{ join "," $wif.allowedPrivateDomains | quote }}
+            {{- end }}
+            {{- if $wif.trustK8sCA }}
+            - name: NEXUS_WIF_TRUST_K8S_CA
+              value: "true"
+            {{- end }}
             {{- with .Values.nexus.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -272,6 +331,21 @@ spec:
             {{- if $hasLicense }}
             - name: license
               mountPath: /etc/nexus/license
+              readOnly: true
+            {{- end }}
+            {{- if $tunnel.enabled }}
+            - name: tunnel-certs
+              mountPath: /etc/nexus/tunnel
+              readOnly: true
+            {{- if and $tunnel.adminEnabled $tunnel.adminExistingSecret }}
+            - name: tunnel-admin-ca
+              mountPath: /etc/nexus/tunnel-admin
+              readOnly: true
+            {{- end }}
+            {{- end }}
+            {{- if $wif.trustK8sCA }}
+            - name: k8s-root-ca
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               readOnly: true
             {{- end }}
       volumes:
@@ -300,6 +374,48 @@ spec:
             items:
               - key: {{ .Values.nexus.license.secretKey }}
                 path: license.lic
+        {{- end }}
+        {{- if $tunnel.enabled }}
+        - name: tunnel-certs
+          secret:
+            secretName: {{ $tunnel.existingSecret }}
+            defaultMode: 0440
+            items:
+              - key: {{ default "connector-ca.pem" $tunnelKeys.connectorCA }}
+                path: connector-ca.pem
+              - key: {{ default "server.pem" $tunnelKeys.serverCert }}
+                path: server.pem
+              - key: {{ default "server.key" $tunnelKeys.serverKey }}
+                path: server.key
+              - key: {{ default "inner.pem" $tunnelKeys.innerTlsCert }}
+                path: inner.pem
+              - key: {{ default "inner.key" $tunnelKeys.innerTlsKey }}
+                path: inner.key
+              {{- if and $tunnel.adminEnabled (not $tunnel.adminExistingSecret) }}
+              - key: {{ default "admin-connector-ca.pem" $tunnelKeys.adminConnectorCA }}
+                path: admin-connector-ca.pem
+              {{- end }}
+        {{- if and $tunnel.adminEnabled $tunnel.adminExistingSecret }}
+        - name: tunnel-admin-ca
+          secret:
+            secretName: {{ $tunnel.adminExistingSecret }}
+            defaultMode: 0440
+            items:
+              - key: {{ default "admin-connector-ca.pem" $tunnelKeys.adminConnectorCA }}
+                path: admin-connector-ca.pem
+        {{- end }}
+        {{- end }}
+        {{- if $wif.trustK8sCA }}
+        # Project only the cluster root CA (no SA bearer token) while keeping automountServiceAccountToken: false.
+        - name: k8s-root-ca
+          projected:
+            defaultMode: 0444
+            sources:
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
         {{- end }}
       {{- with .Values.server.nodeSelector }}
       nodeSelector:
