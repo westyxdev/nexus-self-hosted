@@ -27,7 +27,7 @@ Verify image signatures with Cosign using [`cosign.pub`](cosign.pub):
 cosign verify \
   --key https://raw.githubusercontent.com/westyxdev/nexus-self-hosted/main/cosign.pub \
   --insecure-ignore-tlog \
-  ghcr.io/westyxdev/nexus-server:v0.21.2
+  ghcr.io/westyxdev/nexus-server:v0.25.0
 
 cosign verify \
   --key https://raw.githubusercontent.com/westyxdev/nexus-self-hosted/main/cosign.pub \
