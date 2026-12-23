@@ -183,7 +183,7 @@ services:
       start_period: 30s
 
   migrate:
-    image: ghcr.io/westyxdev/nexus-server:v${NEXUS_SERVER_VERSION:-0.21.2}
+    image: ghcr.io/westyxdev/nexus-server:v${NEXUS_SERVER_VERSION:-0.25.0}
     restart: "no"
     read_only: true
     security_opt:
@@ -200,7 +200,7 @@ services:
       MIGRATE_DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-nexus}?sslmode=disable
 
   nexus-server:
-    image: ghcr.io/westyxdev/nexus-server:v${NEXUS_SERVER_VERSION:-0.21.2}
+    image: ghcr.io/westyxdev/nexus-server:v${NEXUS_SERVER_VERSION:-0.25.0}
     restart: unless-stopped
     read_only: true
     security_opt:
